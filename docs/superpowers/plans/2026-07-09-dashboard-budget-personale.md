@@ -74,6 +74,7 @@ Consolidati in `budget/core.py` (commit `c3954dd`) e coperti da `tests/test_core
 
 - `Settings` (frozen dataclass: `anthropic_api_key`, `supabase_dsn`, `data_dir: Path`, `output_dir: Path`, `schema_path: Path`) e `load_settings() -> Settings` — cerca `.env` in `BUDGET_ROOT` (default: root del repo), non risalendo dalla cwd, e non sovrascrive variabili già presenti nell'ambiente.
 - Tassonomia: `LABELS`, `SUBSCRIPTION_LABELS`, `ONE_SHOT_SUBCATEGORIES`, `MANUAL_ONLY_LABELS`, `all_labels()`, `all_sottocategorie()`, `is_valid(label, sottocategoria)`.
+  - ⚠️ **La tassonomia è cambiata dopo la stesura del piano** (2026-07-10): le label `shopping` e `libri/studio` sono state sostituite da `acquisti` con sottocategorie `libri, shopping, altro`; le sottocategorie sono un raffinamento opzionale (`is_valid` accetta una label con figli anche da sola). Fa fede `core.LABELS`; il razionale è in [`docs/superpowers/specs/2026-07-10-label-acquisti-design.md`](../specs/2026-07-10-label-acquisti-design.md). Gli snippet dei task 5–15 che usano `shopping`/`libri/studio` come label-campione sono illustrativi e superati: leggi i test nel repo.
 - Modelli di dominio: `Transazione` (frozen, con `.etichettata(label, sottocategoria)`), `Pattern` (frozen, con `.valida()`), `RigaConfronto` (frozen, con proprietà `.scarto`).
 - Idempotenza e parser: `row_fingerprint(...)`, `assign_ids(...)`, `parse_revolut_csv(path) -> list[Transazione]`.
 

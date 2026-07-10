@@ -45,9 +45,18 @@ def test_lifestyle_ha_le_sue_sottocategorie():
     assert core.LABELS["lifestyle"] == ("cene", "colazioni", "vacanze", "eventi")
 
 
+def test_acquisti_ha_le_sue_sottocategorie():
+    assert core.LABELS["acquisti"] == ("libri", "shopping", "altro")
+
+
+def test_shopping_e_libri_studio_non_sono_piu_label():
+    assert "shopping" not in core.LABELS
+    assert "libri/studio" not in core.LABELS
+
+
 def test_label_senza_figli_accetta_solo_none():
-    assert core.is_valid("shopping", None) is True
-    assert core.is_valid("shopping", "cene") is False
+    assert core.is_valid("tasse", None) is True
+    assert core.is_valid("tasse", "cene") is False
 
 
 def test_label_con_figli_accetta_una_sottocategoria_valida_o_nessuna():
@@ -72,11 +81,11 @@ def test_gli_insiemi_speciali_sono_sottoinsiemi_della_tassonomia():
 
 def test_pattern_con_coppia_invalida_e_rifiutato():
     with pytest.raises(ValueError, match="non valida"):
-        Pattern("x", "shopping", "cene").valida()
+        Pattern("x", "acquisti", "cene").valida()
 
 
 def test_riga_confronto_calcola_lo_scarto():
-    riga = RigaConfronto("shopping", Decimal("60.00"), Decimal("80.00"))
+    riga = RigaConfronto("acquisti", Decimal("60.00"), Decimal("80.00"))
     assert riga.scarto == Decimal("20.00")
 
 

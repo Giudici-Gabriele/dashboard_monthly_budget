@@ -45,8 +45,7 @@ ALTER TABLE transazioni DROP CONSTRAINT IF EXISTS label_valida;
 ALTER TABLE transazioni ADD CONSTRAINT label_valida CHECK (label IN (
     'subscription svago',
     'subscription info/lavoro',
-    'shopping',
-    'libri/studio',
+    'acquisti',
     'lifestyle',
     'sport/health',
     'tasse'
@@ -55,6 +54,7 @@ ALTER TABLE transazioni ADD CONSTRAINT label_valida CHECK (label IN (
 ALTER TABLE transazioni DROP CONSTRAINT IF EXISTS sottocategoria_valida;
 ALTER TABLE transazioni ADD CONSTRAINT sottocategoria_valida CHECK (
     sottocategoria IS NULL OR sottocategoria IN (
+        'libri', 'shopping', 'altro',
         'cene', 'colazioni', 'vacanze', 'eventi',
         'palestra', 'sport', 'esami', 'integratori', 'dentista'
     )
@@ -64,8 +64,7 @@ ALTER TABLE budget DROP CONSTRAINT IF EXISTS budget_label_valida;
 ALTER TABLE budget ADD CONSTRAINT budget_label_valida CHECK (label IN (
     'subscription svago',
     'subscription info/lavoro',
-    'shopping',
-    'libri/studio',
+    'acquisti',
     'lifestyle',
     'sport/health',
     'tasse'
@@ -75,8 +74,7 @@ ALTER TABLE merchant_pattern DROP CONSTRAINT IF EXISTS pattern_label_valida;
 ALTER TABLE merchant_pattern ADD CONSTRAINT pattern_label_valida CHECK (label IN (
     'subscription svago',
     'subscription info/lavoro',
-    'shopping',
-    'libri/studio',
+    'acquisti',
     'lifestyle',
     'sport/health',
     'tasse'

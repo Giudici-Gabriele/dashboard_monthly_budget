@@ -73,8 +73,7 @@ Tabella opzionale per storicizzare i risultati dei confronti mensili (anno, mese
 |---|---|
 | subscription svago | — |
 | subscription info/lavoro | — |
-| shopping | — |
-| libri/studio | — |
+| acquisti | libri, shopping, altro |
 | lifestyle | cene, colazioni, vacanze, eventi |
 | sport/health | palestra, sport, esami, integratori, dentista |
 | tasse | — |

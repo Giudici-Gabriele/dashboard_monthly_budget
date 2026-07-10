@@ -20,7 +20,7 @@ from budget.labeling import (
 )
 
 NETFLIX = Pattern("netflix", "subscription svago", None)
-ZALANDO = Pattern("zalando", "shopping", None)
+ZALANDO = Pattern("zalando", "acquisti", None)
 
 
 def test_match_per_sottostringa_non_per_uguaglianza():
@@ -49,8 +49,9 @@ def test_lista_di_pattern_vuota_non_matcha():
 
 
 def test_pattern_con_coppia_invalida_e_rifiutato():
+    # "cene" non e' una sottocategoria di acquisti.
     with pytest.raises(ValueError, match="non valida"):
-        Pattern("x", "shopping", "cene").valida()
+        Pattern("x", "acquisti", "cene").valida()
 
 
 @pytest.mark.db
@@ -79,7 +80,7 @@ def test_save_pattern_normalizza_la_chiave_in_minuscolo(conn):
 @pytest.mark.db
 def test_save_pattern_rifiuta_una_coppia_invalida(conn):
     with pytest.raises(ValueError, match="non valida"):
-        save_pattern(conn, Pattern("x", "shopping", "cene"))
+        save_pattern(conn, Pattern("x", "acquisti", "cene"))
 
 
 # ------------------ proposta via API Anthropic (Task 7) ------------------
@@ -101,18 +102,18 @@ class FakeClient:
 
 
 def test_ritorna_la_proposta_del_modello():
-    client = FakeClient(Proposta(label="shopping", sottocategoria=None, motivazione="x"))
-    assert propose_label(client, "ZALANDO SE").label == "shopping"
+    client = FakeClient(Proposta(label="acquisti", sottocategoria=None, motivazione="x"))
+    assert propose_label(client, "ZALANDO SE").label == "acquisti"
 
 
 def test_usa_il_modello_condiviso():
-    client = FakeClient(Proposta(label="shopping", sottocategoria=None, motivazione="x"))
+    client = FakeClient(Proposta(label="acquisti", sottocategoria=None, motivazione="x"))
     propose_label(client, "ZALANDO SE")
     assert client.messages.chiamata["model"] == core.MODELLO
 
 
 def test_il_prompt_contiene_la_tassonomia_e_il_merchant():
-    client = FakeClient(Proposta(label="shopping", sottocategoria=None, motivazione="x"))
+    client = FakeClient(Proposta(label="acquisti", sottocategoria=None, motivazione="x"))
     propose_label(client, "ZALANDO SE")
     system = client.messages.chiamata["system"]
     assert "lifestyle" in system and "colazioni" in system
@@ -120,20 +121,21 @@ def test_il_prompt_contiene_la_tassonomia_e_il_merchant():
 
 
 def test_non_passa_parametri_di_sampling():
-    client = FakeClient(Proposta(label="shopping", sottocategoria=None, motivazione="x"))
+    client = FakeClient(Proposta(label="acquisti", sottocategoria=None, motivazione="x"))
     propose_label(client, "ZALANDO SE")
     vietati = {"temperature", "top_p", "top_k"}
     assert vietati.isdisjoint(client.messages.chiamata)
 
 
 def test_una_proposta_con_sottocategoria_su_label_senza_figli_solleva():
-    client = FakeClient(Proposta(label="shopping", sottocategoria="cene", motivazione="x"))
+    # "tasse" non ha figli: una sottocategoria rende la coppia invalida.
+    client = FakeClient(Proposta(label="tasse", sottocategoria="cene", motivazione="x"))
     with pytest.raises(ValueError, match="non valida"):
-        propose_label(client, "ZALANDO SE")
+        propose_label(client, "AGENZIA ENTRATE")
 
 
 def test_una_proposta_lifestyle_senza_sottocategoria_e_valida():
-    # Coerente con l'invariante nuova: lifestyle da sola e' accettata.
+    # Coerente con l'invariante: lifestyle da sola e' accettata.
     client = FakeClient(Proposta(label="lifestyle", sottocategoria=None, motivazione="x"))
     assert propose_label(client, "BAR ROSSI").sottocategoria is None
 
@@ -147,26 +149,26 @@ def _risposte(*valori):
 
 
 def test_invio_accetta_la_proposta():
-    proposta = Proposta(label="shopping", sottocategoria=None, motivazione="e-commerce")
+    proposta = Proposta(label="acquisti", sottocategoria=None, motivazione="e-commerce")
     risultato = conferma(
         "ZALANDO SE", proposta, input_fn=_risposte("", "zalando"), print_fn=lambda *_: None
     )
-    assert risultato == Pattern("zalando", "shopping", None)
+    assert risultato == Pattern("zalando", "acquisti", None)
 
 
-def test_puo_correggere_la_label():
-    proposta = Proposta(label="shopping", sottocategoria=None, motivazione="e-commerce")
+def test_puo_correggere_la_label_e_scegliere_la_sottocategoria():
+    proposta = Proposta(label="acquisti", sottocategoria=None, motivazione="e-commerce")
     risultato = conferma(
         "IBS.IT",
         proposta,
-        input_fn=_risposte("n", "libri/studio", "ibs.it"),
+        input_fn=_risposte("n", "acquisti", "libri", "ibs.it"),
         print_fn=lambda *_: None,
     )
-    assert risultato == Pattern("ibs.it", "libri/studio", None)
+    assert risultato == Pattern("ibs.it", "acquisti", "libri")
 
 
 def test_chiede_la_sottocategoria_per_le_label_con_figli():
-    proposta = Proposta(label="shopping", sottocategoria=None, motivazione="x")
+    proposta = Proposta(label="acquisti", sottocategoria=None, motivazione="x")
     risultato = conferma(
         "MCFIT",
         proposta,
@@ -178,7 +180,7 @@ def test_chiede_la_sottocategoria_per_le_label_con_figli():
 
 def test_puo_lasciare_vuota_la_sottocategoria_su_label_con_figli():
     # Ramo nuovo: Invio alla sottocategoria di lifestyle -> nessuna.
-    proposta = Proposta(label="shopping", sottocategoria=None, motivazione="x")
+    proposta = Proposta(label="acquisti", sottocategoria=None, motivazione="x")
     risultato = conferma(
         "BAR ROSSI",
         proposta,
@@ -189,18 +191,18 @@ def test_puo_lasciare_vuota_la_sottocategoria_su_label_con_figli():
 
 
 def test_ripete_finche_la_label_non_e_valida():
-    proposta = Proposta(label="shopping", sottocategoria=None, motivazione="x")
+    proposta = Proposta(label="acquisti", sottocategoria=None, motivazione="x")
     risultato = conferma(
         "X",
         proposta,
-        input_fn=_risposte("n", "criptovalute", "shopping", "x"),
+        input_fn=_risposte("n", "criptovalute", "tasse", "x"),
         print_fn=lambda *_: None,
     )
-    assert risultato.label == "shopping"
+    assert risultato.label == "tasse"
 
 
 def test_ripete_finche_la_sottocategoria_non_e_valida():
-    proposta = Proposta(label="shopping", sottocategoria=None, motivazione="x")
+    proposta = Proposta(label="acquisti", sottocategoria=None, motivazione="x")
     risultato = conferma(
         "MCFIT",
         proposta,
@@ -211,7 +213,7 @@ def test_ripete_finche_la_sottocategoria_non_e_valida():
 
 
 def test_il_pattern_vuoto_ricade_sul_merchant_intero():
-    proposta = Proposta(label="shopping", sottocategoria=None, motivazione="x")
+    proposta = Proposta(label="acquisti", sottocategoria=None, motivazione="x")
     risultato = conferma(
         "ZALANDO SE", proposta, input_fn=_risposte("", ""), print_fn=lambda *_: None
     )

@@ -126,7 +126,7 @@ def test_riapplicare_lo_schema_ricrea_i_check_sulle_tabelle_esistenti(conn):
 # ----------------------- scritture (Task 5) ------------------------
 
 
-def _tx(id_tx="abc", label="shopping", sottocategoria=None):
+def _tx(id_tx="abc", label="acquisti", sottocategoria=None):
     return core.Transazione(
         id_transazione=id_tx,
         conto_di_esecuzione="Current",
@@ -166,7 +166,7 @@ def test_rifiuta_una_coppia_label_sottocategoria_incoerente(conn):
     from budget.db import insert_transazioni
 
     with pytest.raises(ValueError, match="non valida"):
-        insert_transazioni(conn, [_tx("a", label="shopping", sottocategoria="cene")])
+        insert_transazioni(conn, [_tx("a", label="acquisti", sottocategoria="cene")])
 
 
 def test_una_transazione_invalida_non_inserisce_le_altre(conn):
@@ -190,10 +190,10 @@ def test_insert_di_lista_vuota_ritorna_zero(conn):
 def test_save_budget_sovrascrive_il_mese(conn):
     from budget.db import save_budget
 
-    save_budget(conn, 2026, 7, {"shopping": Decimal("100.00")})
-    save_budget(conn, 2026, 7, {"shopping": Decimal("150.00")})
+    save_budget(conn, 2026, 7, {"acquisti": Decimal("100.00")})
+    save_budget(conn, 2026, 7, {"acquisti": Decimal("150.00")})
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT importo FROM budget WHERE anno=2026 AND mese=7 AND label='shopping'"
+            "SELECT importo FROM budget WHERE anno=2026 AND mese=7 AND label='acquisti'"
         )
         assert cur.fetchone()["importo"] == Decimal("150.00")

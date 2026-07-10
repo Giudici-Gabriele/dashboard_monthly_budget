@@ -69,8 +69,7 @@ def load_settings() -> Settings:
 LABELS: dict[str, tuple[str, ...]] = {
     "subscription svago": (),
     "subscription info/lavoro": (),
-    "shopping": (),
-    "libri/studio": (),
+    "acquisti": ("libri", "shopping", "altro"),
     "lifestyle": ("cene", "colazioni", "vacanze", "eventi"),
     "sport/health": ("palestra", "sport", "esami", "integratori", "dentista"),
     "tasse": (),
