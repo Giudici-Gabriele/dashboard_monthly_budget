@@ -10,7 +10,7 @@ ri-esportata, cosi' i chiamati importano tutto da budget.labeling.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import anthropic
 import psycopg
@@ -27,6 +27,7 @@ __all__ = [
     "Proposta",
     "build_client",
     "propose_label",
+    "conferma",
 ]
 
 
@@ -134,3 +135,66 @@ def propose_label(client: anthropic.Anthropic, impresa: str) -> Proposta:
             f"({proposta.label!r}, {proposta.sottocategoria!r})"
         )
     return proposta
+
+
+# --------------------- conferma umana a terminale --------------------------
+#
+# Terzo passo dell'etichettatura ibrida: la proposta di Claude non entra nella
+# libreria finche' l'utente non la conferma o la corregge. Cosi' un'etichetta
+# sbagliata non si cristallizza e si propaga in silenzio. Il volume di merchant
+# nuovi e' basso (pochi al mese), quindi l'interattivita' non pesa sul ciclo.
+# input_fn e print_fn sono iniettabili: e' cio' che rende il loop testabile
+# senza terminale.
+
+
+def _chiedi_label(
+    input_fn: Callable[[str], str], print_fn: Callable[..., None]
+) -> str:
+    while True:
+        print_fn("Label ammesse: " + ", ".join(core.all_labels()))
+        label = input_fn("Label: ").strip()
+        if label in core.LABELS:
+            return label
+        print_fn(f"  '{label}' non e' una label valida. Riprova.")
+
+
+def _chiedi_sottocategoria(
+    label: str, input_fn: Callable[[str], str], print_fn: Callable[..., None]
+) -> str | None:
+    # La sottocategoria e' opzionale anche per le label con figli: Invio la
+    # lascia vuota (es. "bar rossi" -> lifestyle e basta).
+    figli = core.LABELS[label]
+    if not figli:
+        return None
+    while True:
+        print_fn("Sottocategorie ammesse: " + ", ".join(figli) + "  [Invio = nessuna]")
+        sub = input_fn("Sottocategoria: ").strip()
+        if not sub:
+            return None
+        if sub in figli:
+            return sub
+        print_fn(f"  '{sub}' non e' valida per {label}. Riprova.")
+
+
+def conferma(
+    impresa: str,
+    proposta: Proposta,
+    input_fn: Callable[[str], str] = input,
+    print_fn: Callable[..., None] = print,
+) -> Pattern:
+    print_fn(f"\nMerchant sconosciuto: {impresa}")
+    etichetta = proposta.label
+    if proposta.sottocategoria:
+        etichetta += f" / {proposta.sottocategoria}"
+    print_fn(f"  Claude propone: {etichetta}  ({proposta.motivazione})")
+
+    risposta = input_fn("  Confermi? [Invio = si', n = correggi]: ").strip().lower()
+    if risposta == "n":
+        label = _chiedi_label(input_fn, print_fn)
+        sottocategoria = _chiedi_sottocategoria(label, input_fn, print_fn)
+    else:
+        label, sottocategoria = proposta.label, proposta.sottocategoria
+
+    default = impresa.lower()
+    pattern = input_fn(f"  Pattern da salvare [{default}]: ").strip().lower() or default
+    return Pattern(pattern, label, sottocategoria).valida()

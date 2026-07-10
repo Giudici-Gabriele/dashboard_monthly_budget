@@ -12,6 +12,7 @@ from budget import core
 from budget.labeling import (
     Pattern,
     Proposta,
+    conferma,
     load_patterns,
     match_pattern,
     propose_label,
@@ -135,3 +136,83 @@ def test_una_proposta_lifestyle_senza_sottocategoria_e_valida():
     # Coerente con l'invariante nuova: lifestyle da sola e' accettata.
     client = FakeClient(Proposta(label="lifestyle", sottocategoria=None, motivazione="x"))
     assert propose_label(client, "BAR ROSSI").sottocategoria is None
+
+
+# --------------- conferma umana a terminale (Task 8) ---------------
+
+
+def _risposte(*valori):
+    iteratore = iter(valori)
+    return lambda _prompt="": next(iteratore)
+
+
+def test_invio_accetta_la_proposta():
+    proposta = Proposta(label="shopping", sottocategoria=None, motivazione="e-commerce")
+    risultato = conferma(
+        "ZALANDO SE", proposta, input_fn=_risposte("", "zalando"), print_fn=lambda *_: None
+    )
+    assert risultato == Pattern("zalando", "shopping", None)
+
+
+def test_puo_correggere_la_label():
+    proposta = Proposta(label="shopping", sottocategoria=None, motivazione="e-commerce")
+    risultato = conferma(
+        "IBS.IT",
+        proposta,
+        input_fn=_risposte("n", "libri/studio", "ibs.it"),
+        print_fn=lambda *_: None,
+    )
+    assert risultato == Pattern("ibs.it", "libri/studio", None)
+
+
+def test_chiede_la_sottocategoria_per_le_label_con_figli():
+    proposta = Proposta(label="shopping", sottocategoria=None, motivazione="x")
+    risultato = conferma(
+        "MCFIT",
+        proposta,
+        input_fn=_risposte("n", "sport/health", "palestra", "mcfit"),
+        print_fn=lambda *_: None,
+    )
+    assert risultato == Pattern("mcfit", "sport/health", "palestra")
+
+
+def test_puo_lasciare_vuota_la_sottocategoria_su_label_con_figli():
+    # Ramo nuovo: Invio alla sottocategoria di lifestyle -> nessuna.
+    proposta = Proposta(label="shopping", sottocategoria=None, motivazione="x")
+    risultato = conferma(
+        "BAR ROSSI",
+        proposta,
+        input_fn=_risposte("n", "lifestyle", "", "bar rossi"),
+        print_fn=lambda *_: None,
+    )
+    assert risultato == Pattern("bar rossi", "lifestyle", None)
+
+
+def test_ripete_finche_la_label_non_e_valida():
+    proposta = Proposta(label="shopping", sottocategoria=None, motivazione="x")
+    risultato = conferma(
+        "X",
+        proposta,
+        input_fn=_risposte("n", "criptovalute", "shopping", "x"),
+        print_fn=lambda *_: None,
+    )
+    assert risultato.label == "shopping"
+
+
+def test_ripete_finche_la_sottocategoria_non_e_valida():
+    proposta = Proposta(label="shopping", sottocategoria=None, motivazione="x")
+    risultato = conferma(
+        "MCFIT",
+        proposta,
+        input_fn=_risposte("n", "sport/health", "aperitivi", "palestra", "mcfit"),
+        print_fn=lambda *_: None,
+    )
+    assert risultato == Pattern("mcfit", "sport/health", "palestra")
+
+
+def test_il_pattern_vuoto_ricade_sul_merchant_intero():
+    proposta = Proposta(label="shopping", sottocategoria=None, motivazione="x")
+    risultato = conferma(
+        "ZALANDO SE", proposta, input_fn=_risposte("", ""), print_fn=lambda *_: None
+    )
+    assert risultato.pattern == "zalando se"

@@ -621,7 +621,7 @@ git commit -m "feat: proposta di etichetta via API Anthropic con output struttur
 
 ---
 
-### Task 8: Human-in-the-loop a terminale
+### Task 8: Human-in-the-loop a terminale — ✅ COMPLETATO
 
 **Files:**
 - Modify: `budget/labeling.py` (aggiungi il loop di conferma)
