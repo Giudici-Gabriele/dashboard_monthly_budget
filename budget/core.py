@@ -91,6 +91,10 @@ ONE_SHOT_SUBCATEGORIES: frozenset[str] = frozenset(
 # le inserisce a mano nel passo interattivo (es. tasse note in anticipo).
 MANUAL_ONLY_LABELS: frozenset[str] = frozenset({"tasse"})
 
+# Modello Anthropic, punto unico: cambiarlo qui vale per ogni chiamata API.
+# Senza date-suffix (i test verificano la costante, non il literal).
+MODELLO = "claude-sonnet-5"
+
 
 def all_labels() -> tuple[str, ...]:
     return tuple(LABELS)

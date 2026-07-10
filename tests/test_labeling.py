@@ -4,12 +4,17 @@ I test di matching sono puri; quelli di persistenza (marcati `db`) fanno
 roundtrip sul Postgres reale con rollback.
 """
 
+from types import SimpleNamespace
+
 import pytest
 
+from budget import core
 from budget.labeling import (
     Pattern,
+    Proposta,
     load_patterns,
     match_pattern,
+    propose_label,
     save_pattern,
 )
 
@@ -74,3 +79,59 @@ def test_save_pattern_normalizza_la_chiave_in_minuscolo(conn):
 def test_save_pattern_rifiuta_una_coppia_invalida(conn):
     with pytest.raises(ValueError, match="non valida"):
         save_pattern(conn, Pattern("x", "shopping", "cene"))
+
+
+# ------------------ proposta via API Anthropic (Task 7) ------------------
+
+
+class FakeMessages:
+    def __init__(self, proposta):
+        self.proposta = proposta
+        self.chiamata = None
+
+    def parse(self, **kwargs):
+        self.chiamata = kwargs
+        return SimpleNamespace(parsed_output=self.proposta)
+
+
+class FakeClient:
+    def __init__(self, proposta):
+        self.messages = FakeMessages(proposta)
+
+
+def test_ritorna_la_proposta_del_modello():
+    client = FakeClient(Proposta(label="shopping", sottocategoria=None, motivazione="x"))
+    assert propose_label(client, "ZALANDO SE").label == "shopping"
+
+
+def test_usa_il_modello_condiviso():
+    client = FakeClient(Proposta(label="shopping", sottocategoria=None, motivazione="x"))
+    propose_label(client, "ZALANDO SE")
+    assert client.messages.chiamata["model"] == core.MODELLO
+
+
+def test_il_prompt_contiene_la_tassonomia_e_il_merchant():
+    client = FakeClient(Proposta(label="shopping", sottocategoria=None, motivazione="x"))
+    propose_label(client, "ZALANDO SE")
+    system = client.messages.chiamata["system"]
+    assert "lifestyle" in system and "colazioni" in system
+    assert "ZALANDO SE" in client.messages.chiamata["messages"][0]["content"]
+
+
+def test_non_passa_parametri_di_sampling():
+    client = FakeClient(Proposta(label="shopping", sottocategoria=None, motivazione="x"))
+    propose_label(client, "ZALANDO SE")
+    vietati = {"temperature", "top_p", "top_k"}
+    assert vietati.isdisjoint(client.messages.chiamata)
+
+
+def test_una_proposta_con_sottocategoria_su_label_senza_figli_solleva():
+    client = FakeClient(Proposta(label="shopping", sottocategoria="cene", motivazione="x"))
+    with pytest.raises(ValueError, match="non valida"):
+        propose_label(client, "ZALANDO SE")
+
+
+def test_una_proposta_lifestyle_senza_sottocategoria_e_valida():
+    # Coerente con l'invariante nuova: lifestyle da sola e' accettata.
+    client = FakeClient(Proposta(label="lifestyle", sottocategoria=None, motivazione="x"))
+    assert propose_label(client, "BAR ROSSI").sottocategoria is None

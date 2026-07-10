@@ -431,7 +431,7 @@ git commit -m "feat: libreria di pattern merchant con matching per sottostringa"
 
 ---
 
-### Task 7: Proposta di etichetta via API Anthropic
+### Task 7: Proposta di etichetta via API Anthropic — ✅ COMPLETATO
 
 **Files:**
 - Modify: `budget/core.py` (aggiungi la costante `MODELLO`), `budget/labeling.py` (aggiungi la proposta via API)
@@ -541,7 +541,9 @@ def _tassonomia_testuale() -> str:
     righe = []
     for label, figli in core.LABELS.items():
         if figli:
-            righe.append(f"- {label} (sottocategorie: {', '.join(figli)})")
+            righe.append(
+                f"- {label} (sottocategorie opzionali: {', '.join(figli)})"
+            )
         else:
             righe.append(f"- {label} (nessuna sottocategoria: usa null)")
     return "\n".join(righe)
@@ -553,7 +555,9 @@ Tassonomia canonica, l'unica ammessa:
 {_tassonomia_testuale()}
 
 Regole:
-- Se la label ha sottocategorie, scegline esattamente una.
+- La sottocategoria e' un raffinamento opzionale: se la label ha sottocategorie
+  e una descrive bene la spesa scegline una, altrimenti lascia sottocategoria a
+  null (es. un bar generico e' "lifestyle" senza sottocategoria).
 - Se la label non ha sottocategorie, sottocategoria deve essere null.
 - Non inventare label o sottocategorie fuori dalla lista.
 - I nomi dei merchant arrivano sporchi (es. "PAYPAL *NETFLIX"): estrai il
