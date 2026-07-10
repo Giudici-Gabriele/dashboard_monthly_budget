@@ -125,11 +125,11 @@ def test_assign_ids_ignora_le_righe_extra_di_un_export_piu_ampio():
 # --- parser Revolut -----------------------------------------------------
 
 CSV = """Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance
-CARD_PAYMENT,Current,2026-07-09 08:15:32,2026-07-10 03:00:00,PAYPAL *NETFLIX,-12.50,0.00,EUR,COMPLETED,100.00
-CARD_PAYMENT,Current,2026-07-09 08:15:32,2026-07-10 03:00:00,PAYPAL *NETFLIX,-12.50,0.00,EUR,COMPLETED,87.50
-TOPUP,Current,2026-07-08 10:00:00,2026-07-08 10:00:00,Bonifico da conto,500.00,0.00,EUR,COMPLETED,600.00
-CARD_PAYMENT,Current,2026-07-07 12:00:00,,Bar Rossi,-1.20,0.00,EUR,PENDING,99.00
-CARD_PAYMENT,Current,2026-07-06 09:00:00,2026-07-07 03:00:00,ZALANDO SE,25.00,0.00,EUR,COMPLETED,120.00
+Card Payment,Current,2026-07-09 08:15:32,2026-07-10 03:00:00,PAYPAL *NETFLIX,-12.50,0.00,EUR,COMPLETED,100.00
+Card Payment,Current,2026-07-09 08:15:32,2026-07-10 03:00:00,PAYPAL *NETFLIX,-12.50,0.00,EUR,COMPLETED,87.50
+Topup,Current,2026-07-08 10:00:00,2026-07-08 10:00:00,Top-up by *3131,500.00,0.00,EUR,COMPLETED,600.00
+Card Payment,Current,2026-07-07 12:00:00,,Bar Rossi,-1.20,0.00,EUR,PENDING,99.00
+Card Refund,Current,2026-07-06 02:00:00,2026-07-07 03:00:00,Amazon,25.00,0.00,EUR,COMPLETED,120.00
 """
 
 
@@ -140,8 +140,8 @@ def csv_path(tmp_path) -> Path:
     return percorso
 
 
-def test_importa_solo_card_payment_completed(csv_path):
-    # scartate: TOPUP (non e' una spesa) e PENDING (importo ancora mutabile)
+def test_importa_solo_i_tipi_inclusi_e_completed(csv_path):
+    # scartati: Topup (non e' una spesa) e PENDING (importo ancora mutabile)
     assert len(parse_revolut_csv(csv_path)) == 3
 
 
@@ -153,9 +153,17 @@ def test_importo_e_decimal_col_segno_del_csv(csv_path):
     assert parse_revolut_csv(csv_path)[0].importo == Decimal("-12.50")
 
 
-def test_i_rimborsi_positivi_sono_importati(csv_path):
-    rimborso = next(t for t in parse_revolut_csv(csv_path) if t.impresa == "ZALANDO SE")
+def test_i_card_refund_sono_importati_con_importo_positivo(csv_path):
+    rimborso = next(t for t in parse_revolut_csv(csv_path) if t.impresa == "Amazon")
     assert rimborso.importo == Decimal("25.00")
+
+
+def test_un_type_sconosciuto_fa_fallire_l_import(tmp_path):
+    righe = CSV.replace("Topup,Current", "Crypto Exchange,Current")
+    percorso = tmp_path / "strano.csv"
+    percorso.write_text(righe, encoding="utf-8")
+    with pytest.raises(ValueError, match="Crypto Exchange"):
+        parse_revolut_csv(percorso)
 
 
 def test_due_righe_identiche_hanno_id_diversi(csv_path):

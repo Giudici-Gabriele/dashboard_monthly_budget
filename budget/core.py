@@ -162,7 +162,13 @@ class RigaConfronto:
 # secondo la collisione e' praticamente impossibile, ma il suo fallimento
 # significherebbe scartare in silenzio una spesa reale.
 
-_TIPO_AMMESSO = "CARD_PAYMENT"
+# I Type che compaiono nel CSV Revolut. Ogni Type deve stare in uno dei due
+# insiemi: uno sconosciuto fa fallire l'import invece di sparire in silenzio.
+TIPI_INCLUSI: frozenset[str] = frozenset({"Card Payment", "Card Refund"})
+TIPI_ESCLUSI: frozenset[str] = frozenset(
+    {"Topup", "Transfer", "Exchange", "Atm", "Fee", "Cashback"}
+)
+
 _STATO_AMMESSO = "COMPLETED"
 _FORMATO_DATA = "%Y-%m-%d %H:%M:%S"
 
@@ -210,22 +216,32 @@ def parse_revolut_csv(path: Path) -> list[Transazione]:
 
     Due regole di filtro, entrambe deliberate:
 
-    - Type == CARD_PAYMENT: la carta e' usata come ricaricabile, quindi TOPUP,
-      TRANSFER, EXCHANGE e ATM sono movimenti tra tasche dell'utente, non spese.
+    - Type in TIPI_INCLUSI: la carta e' usata come ricaricabile, quindi Topup,
+      Transfer, Exchange e Atm sono movimenti tra tasche dell'utente, non spese.
+      I Card Refund invece si importano, con importo positivo: un reso Amazon
+      deve abbassare il totale della label shopping.
     - State == COMPLETED: una riga PENDING puo' cambiare importo o timestamp
       quando si completa (ricattura al ristorante, cambio valuta). Importarla
       creerebbe un ID che poi non corrisponde piu' alla riga finale.
 
-    I rimborsi arrivano come CARD_PAYMENT con importo positivo e vengono
-    importati: un reso Zalando deve abbassare il totale della label shopping.
+    Un Type non previsto solleva: sparire in silenzio da un totale mensile e'
+    peggio che fermare l'import.
     """
     with Path(path).open(newline="", encoding="utf-8-sig") as handle:
-        righe = [
-            r
-            for r in csv.DictReader(handle)
-            if r["Type"].strip() == _TIPO_AMMESSO
-            and r["State"].strip() == _STATO_AMMESSO
-        ]
+        tutte = list(csv.DictReader(handle))
+
+    ignoti = {r["Type"].strip() for r in tutte} - TIPI_INCLUSI - TIPI_ESCLUSI
+    if ignoti:
+        raise ValueError(
+            f"Type sconosciuti in {Path(path).name}: {sorted(ignoti)}. "
+            "Aggiungili a TIPI_INCLUSI o TIPI_ESCLUSI in core.py."
+        )
+
+    righe = [
+        r
+        for r in tutte
+        if r["Type"].strip() in TIPI_INCLUSI and r["State"].strip() == _STATO_AMMESSO
+    ]
 
     grezze = [
         {
