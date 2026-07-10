@@ -81,7 +81,7 @@ Il parser importa `Type ∈ {"Card Payment", "Card Refund"}` (title case, verifi
 
 ---
 
-### Task 4: Schema DB riallineante — 🔨 IMPLEMENTATO, da verificare su DB reale
+### Task 4: Schema DB riallineante — ✅ COMPLETATO
 
 **Files:**
 - Create: `schema.sql`, `budget/db.py`, `tests/conftest.py`, `tests/test_db.py` — ✅ scritti
@@ -99,16 +99,16 @@ La fixture `conn` di `tests/conftest.py` apre una connessione e fa rollback a fi
 - [x] **Step 1: `schema.sql`** — tre tabelle + CHECK riallineanti in coda.
 - [x] **Step 2: `budget/db.py`** — `connect` e `apply_schema`.
 - [x] **Step 3: `tests/conftest.py` e `tests/test_db.py`** — 10 test, marker `db`.
-- [ ] **Step 4: Metti le credenziali reali in `.env`** — l'attuale `SUPABASE_DIRECT_CONNECTION` contiene ancora il placeholder `[YOUR-PASSWORD]`. Se l'host diretto `db.<ref>.supabase.co` non risolve (rete senza IPv6), usa la connection string del *session pooler* (IPv4) dalla dashboard Supabase.
-- [ ] **Step 5: Esegui i test e verifica che passino**
+- [x] **Step 4: Credenziali reali in `.env`** — session pooler (IPv4, porta 5432), password URL-encoded nella URI; l'host diretto `db.<ref>.supabase.co` non risolve dalla rete di sviluppo (niente IPv6).
+- [x] **Step 5: Esegui i test e verifica che passino**
 
 ```bash
 .venv/Scripts/python -m pytest tests/test_db.py -v
 ```
 
-Atteso: `10 passed`.
+Atteso: `10 passed`. ✔ Verificato il 2026-07-10: `10 passed`, tabelle vuote dopo il rollback.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit** — `e589511`
 
 ```bash
 git add schema.sql budget/db.py tests/conftest.py tests/test_db.py
