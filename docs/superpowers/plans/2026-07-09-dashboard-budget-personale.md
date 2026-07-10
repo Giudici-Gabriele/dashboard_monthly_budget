@@ -787,10 +787,10 @@ git commit -m "feat: conferma interattiva delle proposte di etichetta"
 
 ---
 
-### Task 9: Flusso 1 — script di import
+### Task 9: Flusso 1 — script di import — 🔨 IMPLEMENTATO, verifica end-to-end pendente
 
 **Files:**
-- Create: `scripts/import_csv.py`
+- Create: `scripts/import_csv.py` — ✅ scritto
 
 **Interfaces:**
 - Consumes: `load_settings` (Task 0), `parse_revolut_csv` (Task 3), `connect` + `apply_schema` (Task 4), `insert_transazioni` (Task 5), `load_patterns` + `save_pattern` + `match_pattern` (Task 6), `build_client` + `propose_label` (Task 7), `conferma` (Task 8).
@@ -798,7 +798,7 @@ git commit -m "feat: conferma interattiva delle proposte di etichetta"
 
 Lo script è sottile: nessuna business logic, solo orchestrazione. Ogni pezzo che chiama è già testato.
 
-- [ ] **Step 1: Implementa `scripts/import_csv.py`**
+- [x] **Step 1: Implementa `scripts/import_csv.py`** — import e ramo "nessun CSV" verificati (smoke test non interattivo, senza DB né API).
 
 ```python
 """Flusso 1: import CSV Revolut, etichettatura ibrida, caricamento a DB.
