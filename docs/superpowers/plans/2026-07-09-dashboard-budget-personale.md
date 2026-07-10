@@ -284,7 +284,7 @@ git commit -m "feat: repository con insert idempotente e salvataggio budget"
 
 ---
 
-### Task 6: Libreria di pattern merchant→label
+### Task 6: Libreria di pattern merchant→label — ✅ COMPLETATO
 
 **Files:**
 - Create: `budget/labeling.py`
@@ -727,12 +727,16 @@ def _chiedi_label(input_fn: Callable[[str], str], print_fn: Callable[..., None])
 def _chiedi_sottocategoria(
     label: str, input_fn: Callable[[str], str], print_fn: Callable[..., None]
 ) -> str | None:
+    # La sottocategoria e' opzionale anche per le label con figli: Invio la
+    # lascia vuota (es. "bar rossi" -> lifestyle e basta).
     figli = core.LABELS[label]
     if not figli:
         return None
     while True:
-        print_fn("Sottocategorie ammesse: " + ", ".join(figli))
+        print_fn("Sottocategorie ammesse: " + ", ".join(figli) + "  [Invio = nessuna]")
         sub = input_fn("Sottocategoria: ").strip()
+        if not sub:
+            return None
         if sub in figli:
             return sub
         print_fn(f"  '{sub}' non e' valida per {label}. Riprova.")
