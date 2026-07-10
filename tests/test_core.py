@@ -50,10 +50,12 @@ def test_label_senza_figli_accetta_solo_none():
     assert core.is_valid("shopping", "cene") is False
 
 
-def test_label_con_figli_richiede_una_sottocategoria_valida():
+def test_label_con_figli_accetta_una_sottocategoria_valida_o_nessuna():
+    # La sottocategoria e' un raffinamento opzionale: "bar rossi" puo' entrare
+    # come lifestyle e basta, senza scegliere cene o colazioni.
     assert core.is_valid("lifestyle", "cene") is True
+    assert core.is_valid("lifestyle", None) is True
     assert core.is_valid("lifestyle", "palestra") is False
-    assert core.is_valid("lifestyle", None) is False
 
 
 def test_label_inventata_non_e_valida():

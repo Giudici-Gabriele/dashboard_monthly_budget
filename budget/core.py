@@ -101,11 +101,15 @@ def all_sottocategorie() -> tuple[str, ...]:
 
 
 def is_valid(label: str, sottocategoria: str | None) -> bool:
+    # La sottocategoria e' un raffinamento opzionale: una label con figli e'
+    # valida anche da sola (es. "bar rossi" -> lifestyle e basta). Se e'
+    # presente, deve pero' appartenere ai figli di quella label; una label
+    # senza figli (figli == ()) non ammette nessuna sottocategoria.
     figli = LABELS.get(label)
     if figli is None:
         return False
-    if not figli:
-        return sottocategoria is None
+    if sottocategoria is None:
+        return True
     return sottocategoria in figli
 
 

@@ -53,7 +53,7 @@ Tre tabelle principali (naming indicativo, da definire in implementazione):
 | importo | |
 | impresa | Merchant/controparte come da CSV |
 | label | Categoria di primo livello (obbligatoria) |
-| sottocategoria | **Nullable** — popolata solo per label con figli |
+| sottocategoria | **Nullable** — raffinamento opzionale delle label con figli (es. "bar rossi" può restare `lifestyle` senza sottocategoria); le label senza figli non l'ammettono |
 
 ### `budget`
 | Campo | Note |
