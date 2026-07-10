@@ -117,7 +117,7 @@ git commit -m "feat: schema Postgres riallineante e test di allineamento tassono
 
 ---
 
-### Task 5: Repository — insert idempotente
+### Task 5: Repository — insert idempotente — ✅ COMPLETATO
 
 **Files:**
 - Modify: `budget/db.py` (aggiungi le scritture)
