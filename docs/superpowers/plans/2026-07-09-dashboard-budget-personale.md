@@ -4,20 +4,20 @@
 
 **Goal:** Costruire il sistema descritto in `README.md`: import CSV Revolut → etichettatura ibrida (pattern locali + API Anthropic con conferma umana) → PostgreSQL su Supabase → forecast in pandas → dashboard HTML con grafici e sintesi narrativa di Claude.
 
-**Architecture:** Tre livelli con responsabilità nette. PostgreSQL (Supabase) persiste e aggrega: tutte le somme per label/mese sono `GROUP BY` in SQL. Python orchestra: parsing CSV, etichettatura, forecast con pandas, chiamate API. Jinja2 rende HTML statico con grafici Chart.js. Ogni flusso è uno script da terminale in `scripts/`, sottile: contiene solo orchestrazione e I/O interattivo, mai business logic (quella vive in `src/budget/` ed è testata senza terminale).
+**Architecture:** Tre livelli con responsabilità nette. PostgreSQL (Supabase) persiste e aggrega: tutte le somme per label/mese sono `GROUP BY` in SQL. Python orchestra: parsing CSV, etichettatura, forecast con pandas, chiamate API. Jinja2 rende HTML statico con grafici Chart.js. Ogni flusso è uno script da terminale in `scripts/`, sottile: contiene solo orchestrazione e I/O interattivo, mai business logic (quella vive in `budget/` ed è testata senza terminale).
 
 **Tech Stack:** Python 3.12 · psycopg 3 (connessione Postgres diretta) · pandas · anthropic SDK · Jinja2 · Chart.js via CDN · pytest.
 
 ## Global Constraints
 
-- **Modello Claude:** `claude-sonnet-5` in ogni chiamata API. Mai date-suffix sull'ID.
-- **Sampling params rimossi:** `temperature`, `top_p`, `top_k` temperatura 0.00.
+- **Modello Claude:** `claude-sonnet-5` in ogni chiamata API. Mai date-suffix sull'ID. L'ID vive nell'unica costante `core.MODELLO`; i system prompt sono costanti di modulo (`labeling.SYSTEM`, `narrative.SYSTEM`). I test verificano la costante, non il literal: cambiare modello o prompt domani costa una modifica in un punto solo.
+- **Sampling params:** niente `temperature`, `top_p`, `top_k` in nessuna chiamata (su Sonnet 5 i valori non di default vengono rifiutati con 400).
 - **Prefill assistant rimosso:** l'ultimo turno `role: "assistant"` restituisce 400. Per output strutturato usare `client.messages.parse()` con un modello Pydantic.
-- **Prompt caching:** NON aggiungere `cache_control` a nessuna chiamata. Il prefisso minimo cacheabile su Opus 4.8 è 4096 token; i nostri system prompt (tassonomia, ~300 token) sono sotto soglia e non caccerebbero comunque — aggiungere il marker pagherebbe solo il premio di scrittura.
+- **Prompt caching:** NON aggiungere `cache_control` a nessuna chiamata. I system prompt del progetto (~300 token) sono sotto la soglia minima cacheabile: il marker pagherebbe solo il premio di scrittura senza mai produrre una lettura.
 - **Chiave di idempotenza:** SHA-256 di `Started Date` (con ora) + importo + descrizione + prodotto + valuta, più un contatore di occorrenza. Colonna `id_transazione`, non `id_revolut` — il CSV Revolut non espone un ID.
-- **Filtro parser:** importare solo righe con `Type = CARD_PAYMENT` **e** `State = COMPLETED`. Tutto il resto viene scartato.
+- **Filtro parser:** importare solo righe con `Type ∈ {"Card Payment", "Card Refund"}` **e** `State = COMPLETED`. I `Topup` e gli altri movimenti tra tasche dell'utente si scartano. Un `Type` non previsto **solleva**, non viene ignorato: verificato su un export reale, i valori sono in title case con spazio (`Card Payment`), e i rimborsi sono un `Type` a sé con importo positivo — non `Card Payment` positivi.
 - **Segno degli importi:** `importo` è salvato con il segno del CSV (negativo = spesa, positivo = rimborso). Ogni aggregazione di spesa usa `SUM(-importo)`.
-- **Tassonomia:** `src/budget/taxonomy.py` è la fonte di verità unica. I CHECK constraint SQL la replicano; il test `tests/test_schema_taxonomy.py` verifica che restino allineati.
+- **Tassonomia:** `budget/core.py` è la fonte di verità unica. I CHECK constraint SQL la replicano; il test `tests/test_db.py` verifica che restino allineati, su tutte e tre le tabelle.
 - **Segreti:** solo da `.env`, mai hardcoded, mai committati. `.env` esiste già con `ANTHROPIC_API_KEY`, `SUPABASE_DIRECT_CONNECTION`, `SUPABASE_SECRET_KEY`.
 - **Decimali:** importi come `decimal.Decimal` in Python e `NUMERIC(10,2)` in Postgres. Mai `float` su denaro.
 - **Palette grafici:** categorical slot 1 = `#2a78d6` (blu, "previsto"), slot 2 = `#1baf7a` (aqua, "effettivo"). Aqua è sotto 3:1 di contrasto su superficie chiara: si applica la *relief rule*, quindi la dashboard include sempre anche la tabella dei valori.
@@ -29,38 +29,22 @@
 ```
 dashboard_budget_mensile/
 ├── .env                          # esiste già, mai committato
-├── .gitignore                    # Task 0
-├── pyproject.toml                # Task 0
-├── README.md                     # esiste già
-├── data/
-│   ├── inbox/                    # CSV Revolut depositati qui dall'utente
+├── .gitignore
+├── pyproject.toml
+├── schema.sql                    # Task 4 — schema completo, riallineante
+├── README.md
+├── CLAUDE.md
+├── data/                         # CSV Revolut depositati qui dall'utente
 │   └── processed/                # CSV già importati, spostati qui
 ├── output/                       # HTML generati
-├── sql/
-│   ├── 001_transazioni.sql       # Task 4
-│   ├── 002_budget.sql            # Task 4
-│   └── 003_merchant_pattern.sql  # Task 6
-├── src/budget/
+├── budget/
 │   ├── __init__.py
-│   ├── config.py                 # Task 0 — carica e valida .env
-│   ├── taxonomy.py               # Task 1 — fonte di verità delle label
-│   ├── fingerprint.py            # Task 2 — chiave di idempotenza
-│   ├── parsers/
-│   │   ├── __init__.py
-│   │   ├── base.py               # Task 3 — dataclass Transazione
-│   │   └── revolut.py            # Task 3 — parser CSV Revolut
-│   ├── db.py                     # Task 4 — connessione psycopg
-│   ├── migrate.py                # Task 4 — runner migrazioni SQL
-│   ├── repository.py             # Task 5 — insert/select tipizzati
-│   ├── labeling/
-│   │   ├── __init__.py
-│   │   ├── patterns.py           # Task 6 — matching merchant→label
-│   │   ├── claude.py             # Task 7 — proposta via API Anthropic
-│   │   └── interactive.py        # Task 8 — human-in-the-loop a terminale
-│   ├── queries.py                # Task 10 — aggregazioni SQL
+│   ├── core.py                   # Task 0–3 — config, tassonomia, modelli, fingerprint, parser
+│   ├── db.py                     # Task 4, 5, 10 — connessione, schema, scritture, aggregazioni
+│   ├── labeling.py               # Task 6, 7, 8 — pattern, proposta Claude, conferma umana
 │   ├── forecast.py               # Task 11 — media ponderata pandas
 │   ├── narrative.py              # Task 13 — sintesi narrativa Claude
-│   ├── render.py                 # Task 12 — Jinja2 → HTML
+│   ├── render.py                 # Task 12, 15 — Jinja2 → HTML
 │   └── templates/
 │       ├── dashboard.html.j2     # Task 12
 │       └── budget.html.j2        # Task 15
@@ -70,987 +54,65 @@ dashboard_budget_mensile/
 │   └── generate_budget.py        # Task 15 — Flusso 3
 └── tests/
     ├── conftest.py               # Task 4 — fixture DB con rollback
-    ├── test_config.py            # Task 0
-    ├── test_taxonomy.py          # Task 1
-    ├── test_fingerprint.py       # Task 2
-    ├── test_revolut_parser.py    # Task 3
-    ├── test_schema_taxonomy.py   # Task 4
-    ├── test_repository.py        # Task 5
-    ├── test_patterns.py          # Task 6
-    ├── test_claude_labeling.py   # Task 7
-    ├── test_interactive.py       # Task 8
-    ├── test_queries.py           # Task 10
+    ├── test_core.py              # Task 0–3
+    ├── test_db.py                # Task 4, 5, 10
+    ├── test_labeling.py          # Task 6, 7, 8
     ├── test_forecast.py          # Task 11
-    ├── test_render.py            # Task 12
+    ├── test_render.py            # Task 12, 15
     └── test_narrative.py         # Task 13
 ```
 
-**Perché questa divisione.** I moduli che contengono la logica difficile — fingerprint, parser, forecast, matching — non toccano né il DB né la rete, quindi sono testabili con test veloci e deterministici. `repository.py` è l'unico punto che scrive su Postgres; `labeling/claude.py` e `narrative.py` sono gli unici che chiamano l'API. Gli script in `scripts/` non contengono logica: se domani arriva FastAPI (§10 del README), si scrivono nuovi entry point sopra gli stessi moduli senza toccarli.
+**Perché questa divisione.** Layout piatto: un modulo per responsabilità, nessun package annidato finché non serve. `core.py` è la radice del grafo delle dipendenze — non importa nulla del progetto e non tocca rete, DB o terminale, quindi fingerprint, parser e tassonomia restano testabili con test veloci e deterministici. `db.py` è l'unico modulo che tocca Postgres (connessione, schema, scritture, aggregazioni); `labeling.py` e `narrative.py` gli unici che chiamano l'API Anthropic. Gli script in `scripts/` non contengono logica: se domani arriva FastAPI (§10 del README), si scrivono nuovi entry point sopra gli stessi moduli senza toccarli.
+
+**Modello e prompt modificabili in un punto solo.** L'ID del modello vive nell'unica costante `core.MODELLO`; i system prompt sono costanti a livello di modulo (`labeling.SYSTEM`, `narrative.SYSTEM`). I test verificano la costante, non il literal.
 
 ---
 
-### Task 0: Bootstrap del progetto
+### Task 0–3: Nucleo puro — ✅ COMPLETATI
 
-**Files:**
-- Create: `.gitignore`, `pyproject.toml`, `src/budget/__init__.py`, `src/budget/config.py`
-- Create: `tests/test_config.py`
-- Create (vuote, con `.gitkeep`): `data/inbox/`, `data/processed/`, `output/`
+Consolidati in `budget/core.py` (commit `c3954dd`) e coperti da `tests/test_core.py`. Il codice nel repo fa fede. Interfacce che i task successivi consumano:
 
-**Interfaces:**
-- Produces: `budget.config.Settings` (frozen dataclass) con i campi `anthropic_api_key: str`, `supabase_dsn: str`, `inbox_dir: Path`, `processed_dir: Path`, `output_dir: Path`, `sql_dir: Path`; e `budget.config.load_settings() -> Settings`.
+- `Settings` (frozen dataclass: `anthropic_api_key`, `supabase_dsn`, `data_dir: Path`, `output_dir: Path`, `schema_path: Path`) e `load_settings() -> Settings` — cerca `.env` in `BUDGET_ROOT` (default: root del repo), non risalendo dalla cwd, e non sovrascrive variabili già presenti nell'ambiente.
+- Tassonomia: `LABELS`, `SUBSCRIPTION_LABELS`, `ONE_SHOT_SUBCATEGORIES`, `MANUAL_ONLY_LABELS`, `all_labels()`, `all_sottocategorie()`, `is_valid(label, sottocategoria)`.
+- Modelli di dominio: `Transazione` (frozen, con `.etichettata(label, sottocategoria)`), `Pattern` (frozen, con `.valida()`), `RigaConfronto` (frozen, con proprietà `.scarto`).
+- Idempotenza e parser: `row_fingerprint(...)`, `assign_ids(...)`, `parse_revolut_csv(path) -> list[Transazione]`.
 
-- [ ] **Step 1: Inizializza il repository git**
-
-Il progetto non è ancora un repo git. Serve prima di ogni commit.
-
-```bash
-cd /c/Users/giudi/progetti/tool/dashboard_budget_mensile
-git init
-git checkout -b feat/budget-v1
-```
-
-- [ ] **Step 2: Scrivi `.gitignore`**
-
-Il `.env` contiene chiavi API vere. Deve essere ignorato prima del primo `git add`.
-
-```gitignore
-.env
-.venv/
-__pycache__/
-*.pyc
-.pytest_cache/
-data/inbox/*
-data/processed/*
-!data/**/.gitkeep
-output/*
-!output/.gitkeep
-```
-
-- [ ] **Step 3: Scrivi `pyproject.toml`**
-
-```toml
-[project]
-name = "budget"
-version = "0.1.0"
-requires-python = ">=3.12"
-dependencies = [
-    "psycopg[binary]>=3.2",
-    "pandas>=2.2",
-    "anthropic>=0.69",
-    "python-dotenv>=1.0",
-    "jinja2>=3.1",
-    "pydantic>=2.9",
-]
-[project.optional-dependencies]
-dev = ["pytest>=8.0"]
-
-[build-system]
-requires = ["setuptools>=68"]
-build-backend = "setuptools.build_meta"
-
-[tool.setuptools.packages.find]
-where = ["src"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-markers = ["db: test che richiede una connessione Postgres reale"]
-```
-
-- [ ] **Step 4: Crea l'ambiente virtuale e installa**
-
-```bash
-python -m venv .venv
-.venv/Scripts/python -m pip install -e ".[dev]"
-```
-
-Atteso: `Successfully installed budget-0.1.0 ...`
-
-- [ ] **Step 5: Scrivi il test che fallisce**
-
-`tests/test_config.py`:
-
-```python
-import pytest
-
-from budget.config import load_settings
-
-
-def test_load_settings_legge_le_variabili(monkeypatch, tmp_path):
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
-    monkeypatch.setenv("SUPABASE_DIRECT_CONNECTION", "postgresql://u:p@h:5432/db")
-    monkeypatch.setenv("BUDGET_ROOT", str(tmp_path))
-
-    settings = load_settings()
-
-    assert settings.anthropic_api_key == "sk-ant-test"
-    assert settings.supabase_dsn == "postgresql://u:p@h:5432/db"
-    assert settings.inbox_dir == tmp_path / "data" / "inbox"
-    assert settings.inbox_dir.is_dir()
-
-
-def test_load_settings_senza_api_key_solleva(monkeypatch, tmp_path):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.setenv("SUPABASE_DIRECT_CONNECTION", "postgresql://u:p@h:5432/db")
-    monkeypatch.setenv("BUDGET_ROOT", str(tmp_path))
-
-    with pytest.raises(RuntimeError, match="ANTHROPIC_API_KEY"):
-        load_settings()
-```
-
-- [ ] **Step 6: Esegui il test e verifica che fallisca**
-
-```bash
-.venv/Scripts/python -m pytest tests/test_config.py -v
-```
-
-Atteso: FAIL con `ModuleNotFoundError: No module named 'budget.config'`.
-
-- [ ] **Step 7: Implementa `src/budget/config.py`**
-
-`load_dotenv()` non sovrascrive variabili già presenti nell'ambiente: è quello che rende testabile la funzione con `monkeypatch.setenv`.
-
-```python
-"""Caricamento e validazione della configurazione da .env."""
-
-from __future__ import annotations
-
-import os
-from dataclasses import dataclass
-from pathlib import Path
-
-from dotenv import load_dotenv
-
-
-@dataclass(frozen=True)
-class Settings:
-    anthropic_api_key: str
-    supabase_dsn: str
-    inbox_dir: Path
-    processed_dir: Path
-    output_dir: Path
-    sql_dir: Path
-
-
-def _require(nome: str) -> str:
-    valore = os.environ.get(nome, "").strip()
-    if not valore:
-        raise RuntimeError(f"Variabile d'ambiente mancante o vuota: {nome}")
-    return valore
-
-
-def load_settings() -> Settings:
-    load_dotenv(override=False)
-
-    root = Path(os.environ.get("BUDGET_ROOT", Path(__file__).resolve().parents[2]))
-    inbox = root / "data" / "inbox"
-    processed = root / "data" / "processed"
-    output = root / "output"
-    for directory in (inbox, processed, output):
-        directory.mkdir(parents=True, exist_ok=True)
-
-    return Settings(
-        anthropic_api_key=_require("ANTHROPIC_API_KEY"),
-        supabase_dsn=_require("SUPABASE_DIRECT_CONNECTION"),
-        inbox_dir=inbox,
-        processed_dir=processed,
-        output_dir=output,
-        sql_dir=root / "sql",
-    )
-```
-
-Crea anche `src/budget/__init__.py` vuoto.
-
-- [ ] **Step 8: Esegui il test e verifica che passi**
-
-```bash
-.venv/Scripts/python -m pytest tests/test_config.py -v
-```
-
-Atteso: `2 passed`.
-
-- [ ] **Step 9: Verifica che `.env` non sia tracciato**
-
-Questo è il controllo che impedisce di committare la chiave API. Non saltarlo.
-
-```bash
-git add -A
-git status --short
-```
-
-Atteso: `.env` **non** deve comparire nell'output. Se compare, correggi `.gitignore` prima di committare.
-
-- [ ] **Step 10: Commit**
-
-```bash
-git commit -m "feat: bootstrap progetto e caricamento configurazione"
-```
+Il parser importa `Type ∈ {"Card Payment", "Card Refund"}` (title case, verificato su export reale) con `State = COMPLETED`; un `Type` fuori da `TIPI_INCLUSI ∪ TIPI_ESCLUSI` solleva. Questa versione **sostituisce** quella preliminare del piano, che usava `CARD_PAYMENT` e trattava i rimborsi come pagamenti positivi in contraddizione con i Global Constraints: fa fede `core.py`.
 
 ---
 
-### Task 1: Tassonomia canonica
+### Task 4: Schema DB riallineante — 🔨 IMPLEMENTATO, da verificare su DB reale
 
 **Files:**
-- Create: `src/budget/taxonomy.py`
-- Test: `tests/test_taxonomy.py`
+- Create: `schema.sql`, `budget/db.py`, `tests/conftest.py`, `tests/test_db.py` — ✅ scritti
 
 **Interfaces:**
-- Produces: `LABELS: dict[str, tuple[str, ...]]`, `SUBSCRIPTION_LABELS: frozenset[str]`, `ONE_SHOT_SUBCATEGORIES: frozenset[str]`, `MANUAL_ONLY_LABELS: frozenset[str]`, `all_labels() -> tuple[str, ...]`, `all_sottocategorie() -> tuple[str, ...]`, `is_valid(label: str, sottocategoria: str | None) -> bool`.
+- Consumes: `budget.core` (tassonomia, per i test di allineamento).
+- Produces: `budget.db.connect(dsn: str) -> psycopg.Connection` (con `row_factory=dict_row`) e `budget.db.apply_schema(conn, schema_path: Path) -> None` (il commit resta al chiamante).
 
-- [ ] **Step 1: Scrivi il test che fallisce**
+**Perché non ci sono migrazioni.** Un solo ambiente e un solo utente: il versionamento delle migrazioni non avrebbe consumatori. `schema.sql` è un file unico *riallineante*: i `CREATE TABLE IF NOT EXISTS` scattano solo alla prima esecuzione, ma i CHECK sulle label vivono fuori dai `CREATE`, come `DROP CONSTRAINT IF EXISTS` + `ADD CONSTRAINT` in coda al file. Riapplicare lo schema ricrea sempre i CHECK: una label aggiunta a `schema.sql` arriva anche a un DB già inizializzato. `DROP CONSTRAINT` elimina la regola, mai le righe; se una label rimossa è ancora in uso su righe esistenti, l'`ADD CONSTRAINT` fallisce e il DB resta com'era.
 
-`tests/test_taxonomy.py`:
+Lo schema contiene già tutte e tre le tabelle (`transazioni`, `budget`, `merchant_pattern`). Le liste di label replicano `core.LABELS` e `tests/test_db.py` verifica l'allineamento **su tutte e tre le tabelle**, non solo su `transazioni`: aggiungere una label a `core.py` senza aggiornare ogni lista in `schema.sql` fa fallire i test. Un test dedicato verifica anche la proprietà che regge il file unico: droppa un CHECK, riapplica lo schema nella stessa transazione e controlla che il vincolo sia tornato.
 
-```python
-from budget import taxonomy
+La fixture `conn` di `tests/conftest.py` apre una connessione e fa rollback a fine test: il DB è il Supabase vero, nessun test lascia righe. L'unico effetto persistente è l'applicazione dello schema, committata una volta per sessione. Senza `SUPABASE_DIRECT_CONNECTION` i test `db` si saltano.
 
-
-def test_lifestyle_ha_le_sue_sottocategorie():
-    assert taxonomy.LABELS["lifestyle"] == ("cene", "colazioni", "vacanze", "eventi")
-
-
-def test_label_senza_figli_accetta_solo_none():
-    assert taxonomy.is_valid("shopping", None) is True
-    assert taxonomy.is_valid("shopping", "cene") is False
-
-
-def test_label_con_figli_richiede_una_sottocategoria_valida():
-    assert taxonomy.is_valid("lifestyle", "cene") is True
-    assert taxonomy.is_valid("lifestyle", "palestra") is False
-    assert taxonomy.is_valid("lifestyle", None) is False
-
-
-def test_label_inventata_non_e_valida():
-    assert taxonomy.is_valid("criptovalute", None) is False
-
-
-def test_one_shot_sono_sottoinsieme_delle_sottocategorie():
-    assert taxonomy.ONE_SHOT_SUBCATEGORIES <= set(taxonomy.all_sottocategorie())
-
-
-def test_subscription_sono_sottoinsieme_delle_label():
-    assert taxonomy.SUBSCRIPTION_LABELS <= set(taxonomy.all_labels())
-
-
-def test_manual_only_sono_sottoinsieme_delle_label():
-    assert taxonomy.MANUAL_ONLY_LABELS <= set(taxonomy.all_labels())
-```
-
-- [ ] **Step 2: Esegui il test e verifica che fallisca**
+- [x] **Step 1: `schema.sql`** — tre tabelle + CHECK riallineanti in coda.
+- [x] **Step 2: `budget/db.py`** — `connect` e `apply_schema`.
+- [x] **Step 3: `tests/conftest.py` e `tests/test_db.py`** — 10 test, marker `db`.
+- [ ] **Step 4: Metti le credenziali reali in `.env`** — l'attuale `SUPABASE_DIRECT_CONNECTION` contiene ancora il placeholder `[YOUR-PASSWORD]`. Se l'host diretto `db.<ref>.supabase.co` non risolve (rete senza IPv6), usa la connection string del *session pooler* (IPv4) dalla dashboard Supabase.
+- [ ] **Step 5: Esegui i test e verifica che passino**
 
 ```bash
-.venv/Scripts/python -m pytest tests/test_taxonomy.py -v
+.venv/Scripts/python -m pytest tests/test_db.py -v
 ```
 
-Atteso: FAIL con `ImportError: cannot import name 'taxonomy'`.
+Atteso: `10 passed`.
 
-- [ ] **Step 3: Implementa `src/budget/taxonomy.py`**
-
-```python
-"""Fonte di verità unica della tassonomia delle label.
-
-Ogni altro punto del sistema (CHECK constraint SQL, prompt per Claude,
-esclusioni del forecast) deriva da qui. Aggiungere una label significa
-modificare LABELS e aggiungere una migrazione SQL che aggiorni i CHECK;
-il test tests/test_schema_taxonomy.py verifica che i due restino allineati.
-"""
-
-from __future__ import annotations
-
-# label di primo livello -> sottocategorie ammesse (tupla vuota = nessun figlio)
-LABELS: dict[str, tuple[str, ...]] = {
-    "subscription svago": (),
-    "subscription info/lavoro": (),
-    "shopping": (),
-    "libri/studio": (),
-    "lifestyle": ("cene", "colazioni", "vacanze", "eventi"),
-    "sport/health": ("palestra", "sport", "esami", "integratori", "dentista"),
-    "tasse": (),
-}
-
-# Importi fissi: il forecast le riporta invariate dall'ultimo mese, senza media.
-SUBSCRIPTION_LABELS: frozenset[str] = frozenset(
-    {"subscription svago", "subscription info/lavoro"}
-)
-
-# Spese per natura non ricorrenti: escluse dal calcolo della media ponderata,
-# altrimenti una vacanza da 1.200 EUR a luglio gonfia la previsione di agosto.
-ONE_SHOT_SUBCATEGORIES: frozenset[str] = frozenset(
-    {"vacanze", "eventi", "esami", "dentista"}
-)
-
-# Label che il codice non puo' prevedere: il forecast le propone a 0 e l'utente
-# le inserisce a mano nel passo interattivo (es. tasse note in anticipo).
-MANUAL_ONLY_LABELS: frozenset[str] = frozenset({"tasse"})
-
-
-def all_labels() -> tuple[str, ...]:
-    return tuple(LABELS)
-
-
-def all_sottocategorie() -> tuple[str, ...]:
-    return tuple(sub for figli in LABELS.values() for sub in figli)
-
-
-def is_valid(label: str, sottocategoria: str | None) -> bool:
-    figli = LABELS.get(label)
-    if figli is None:
-        return False
-    if not figli:
-        return sottocategoria is None
-    return sottocategoria in figli
-```
-
-- [ ] **Step 4: Esegui il test e verifica che passi**
+- [ ] **Step 6: Commit**
 
 ```bash
-.venv/Scripts/python -m pytest tests/test_taxonomy.py -v
-```
-
-Atteso: `7 passed`.
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add src/budget/taxonomy.py tests/test_taxonomy.py
-git commit -m "feat: tassonomia canonica delle label"
-```
-
----
-
-### Task 2: Chiave di idempotenza
-
-**Files:**
-- Create: `src/budget/fingerprint.py`
-- Test: `tests/test_fingerprint.py`
-
-**Interfaces:**
-- Produces: `row_fingerprint(data_esecuzione: datetime, importo: Decimal, impresa: str, conto: str, valuta: str) -> str` e `assign_ids(fingerprints: Sequence[str]) -> list[str]`.
-
-**Perché due funzioni.** `row_fingerprint` normalizza e hasha i campi di una riga. Due caffè identici lo stesso secondo produrrebbero lo stesso fingerprint: `assign_ids` aggiunge un contatore di occorrenza *scopato per fingerprint*. Poiché il fingerprint contiene già il timestamp, il conteggio è di fatto per-istante, non per-file — quindi due export con finestre temporali diverse assegnano gli stessi ID alle stesse righe.
-
-- [ ] **Step 1: Scrivi il test che fallisce**
-
-`tests/test_fingerprint.py`:
-
-```python
-from datetime import datetime
-from decimal import Decimal
-
-from budget.fingerprint import assign_ids, row_fingerprint
-
-
-def _fp(**overrides):
-    campi = dict(
-        data_esecuzione=datetime(2026, 7, 9, 8, 15, 32),
-        importo=Decimal("-12.50"),
-        impresa="PAYPAL *NETFLIX",
-        conto="Current",
-        valuta="EUR",
-    )
-    campi.update(overrides)
-    return row_fingerprint(**campi)
-
-
-def test_fingerprint_e_deterministico():
-    assert _fp() == _fp()
-
-
-def test_normalizza_maiuscole_e_spazi():
-    assert _fp() == _fp(impresa="  paypal *netflix  ")
-
-
-def test_normalizza_i_decimali():
-    assert _fp() == _fp(importo=Decimal("-12.5"))
-
-
-def test_importi_diversi_danno_fingerprint_diversi():
-    assert _fp() != _fp(importo=Decimal("-12.51"))
-
-
-def test_secondi_diversi_danno_fingerprint_diversi():
-    assert _fp() != _fp(data_esecuzione=datetime(2026, 7, 9, 8, 15, 33))
-
-
-def test_assign_ids_distingue_righe_identiche():
-    fps = ["aaa", "aaa", "bbb"]
-    ids = assign_ids(fps)
-    assert len(set(ids)) == 3
-
-
-def test_assign_ids_e_stabile_tra_import_successivi():
-    primo = assign_ids(["aaa", "bbb", "aaa"])
-    secondo = assign_ids(["aaa", "bbb", "aaa"])
-    assert primo == secondo
-
-
-def test_assign_ids_ignora_le_righe_extra_di_un_export_piu_ampio():
-    # Un export piu' ampio contiene le stesse due occorrenze di "aaa" piu'
-    # altre righe: gli ID assegnati ad "aaa" devono restare identici.
-    stretto = assign_ids(["aaa", "aaa"])
-    ampio = assign_ids(["zzz", "aaa", "yyy", "aaa", "www"])
-    assert [i for i in ampio if i in stretto] == stretto
-```
-
-- [ ] **Step 2: Esegui il test e verifica che fallisca**
-
-```bash
-.venv/Scripts/python -m pytest tests/test_fingerprint.py -v
-```
-
-Atteso: FAIL con `ModuleNotFoundError: No module named 'budget.fingerprint'`.
-
-- [ ] **Step 3: Implementa `src/budget/fingerprint.py`**
-
-```python
-"""Chiave di idempotenza per le transazioni.
-
-Il CSV Revolut non espone un ID transazione, quindi lo costruiamo:
-hash deterministico dei campi identificanti, piu' un contatore di occorrenza
-che distingue due addebiti realmente identici (stesso merchant, stesso importo,
-stesso secondo). Il contatore e' una rete di sicurezza: con Started Date al
-secondo la collisione e' praticamente impossibile, ma il suo fallimento
-significherebbe scartare in silenzio una spesa reale.
-"""
-
-from __future__ import annotations
-
-import hashlib
-from collections import Counter
-from collections.abc import Sequence
-from datetime import datetime
-from decimal import Decimal
-
-
-def _sha256(testo: str) -> str:
-    return hashlib.sha256(testo.encode("utf-8")).hexdigest()
-
-
-def row_fingerprint(
-    data_esecuzione: datetime,
-    importo: Decimal,
-    impresa: str,
-    conto: str,
-    valuta: str,
-) -> str:
-    """Hash dei campi identificanti, dopo normalizzazione canonica.
-
-    La normalizzazione non e' cosmetica: se un export scrive -12.5 e il
-    successivo -12.50, senza quantize otterremmo due hash diversi per la
-    stessa transazione e il duplicato passerebbe.
-    """
-    parti = [
-        data_esecuzione.isoformat(timespec="seconds"),
-        f"{importo.quantize(Decimal('0.01'))}",
-        impresa.strip().upper(),
-        conto.strip().upper(),
-        valuta.strip().upper(),
-    ]
-    return _sha256("|".join(parti))
-
-
-def assign_ids(fingerprints: Sequence[str]) -> list[str]:
-    """Trasforma i fingerprint in ID univoci aggiungendo l'indice di occorrenza."""
-    occorrenze: Counter[str] = Counter()
-    ids: list[str] = []
-    for fp in fingerprints:
-        seq = occorrenze[fp]
-        occorrenze[fp] += 1
-        ids.append(_sha256(f"{fp}|{seq}"))
-    return ids
-```
-
-- [ ] **Step 4: Esegui il test e verifica che passi**
-
-```bash
-.venv/Scripts/python -m pytest tests/test_fingerprint.py -v
-```
-
-Atteso: `8 passed`.
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add src/budget/fingerprint.py tests/test_fingerprint.py
-git commit -m "feat: chiave di idempotenza con hash e contatore di occorrenza"
-```
-
----
-
-### Task 3: Parser CSV Revolut
-
-**Files:**
-- Create: `src/budget/parsers/__init__.py`, `src/budget/parsers/base.py`, `src/budget/parsers/revolut.py`
-- Test: `tests/test_revolut_parser.py`
-
-**Interfaces:**
-- Consumes: `budget.fingerprint.row_fingerprint`, `budget.fingerprint.assign_ids` (Task 2).
-- Produces: `budget.parsers.base.Transazione` (frozen dataclass: `id_transazione: str`, `conto_di_esecuzione: str`, `data_esecuzione: datetime`, `importo: Decimal`, `impresa: str`, `valuta: str`, `label: str | None = None`, `sottocategoria: str | None = None`) e `budget.parsers.revolut.parse_revolut_csv(path: Path) -> list[Transazione]`.
-
-Le colonne del CSV Revolut sono: `Type, Product, Started Date, Completed Date, Description, Amount, Fee, Currency, State, Balance`. Mappatura: `Started Date → data_esecuzione`, `Product → conto_di_esecuzione`, `Description → impresa`, `Amount → importo`, `Currency → valuta`.
-
-- [ ] **Step 1: Scrivi il test che fallisce**
-
-`tests/test_revolut_parser.py`:
-
-```python
-from datetime import datetime
-from decimal import Decimal
-
-from budget.parsers.revolut import parse_revolut_csv
-
-CSV = """Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance
-CARD_PAYMENT,Current,2026-07-09 08:15:32,2026-07-10 03:00:00,PAYPAL *NETFLIX,-12.50,0.00,EUR,COMPLETED,100.00
-CARD_PAYMENT,Current,2026-07-09 08:15:32,2026-07-10 03:00:00,PAYPAL *NETFLIX,-12.50,0.00,EUR,COMPLETED,87.50
-TOPUP,Current,2026-07-08 10:00:00,2026-07-08 10:00:00,Bonifico da conto,500.00,0.00,EUR,COMPLETED,600.00
-CARD_PAYMENT,Current,2026-07-07 12:00:00,,Bar Rossi,-1.20,0.00,EUR,PENDING,99.00
-CARD_PAYMENT,Current,2026-07-06 09:00:00,2026-07-07 03:00:00,ZALANDO SE,25.00,0.00,EUR,COMPLETED,120.00
-"""
-
-
-def _scrivi(tmp_path, contenuto=CSV):
-    percorso = tmp_path / "account-statement.csv"
-    percorso.write_text(contenuto, encoding="utf-8")
-    return percorso
-
-
-def test_importa_solo_card_payment_completed(tmp_path):
-    transazioni = parse_revolut_csv(_scrivi(tmp_path))
-    # scartate: TOPUP (non e' una spesa) e PENDING (importo ancora mutabile)
-    assert len(transazioni) == 3
-    assert all(t.conto_di_esecuzione == "Current" for t in transazioni)
-
-
-def test_usa_started_date_non_completed_date(tmp_path):
-    transazioni = parse_revolut_csv(_scrivi(tmp_path))
-    assert transazioni[0].data_esecuzione == datetime(2026, 7, 9, 8, 15, 32)
-
-
-def test_importo_e_decimal_col_segno_del_csv(tmp_path):
-    transazioni = parse_revolut_csv(_scrivi(tmp_path))
-    assert transazioni[0].importo == Decimal("-12.50")
-
-
-def test_i_rimborsi_positivi_sono_importati(tmp_path):
-    transazioni = parse_revolut_csv(_scrivi(tmp_path))
-    rimborso = next(t for t in transazioni if t.impresa == "ZALANDO SE")
-    assert rimborso.importo == Decimal("25.00")
-
-
-def test_due_righe_identiche_hanno_id_diversi(tmp_path):
-    transazioni = parse_revolut_csv(_scrivi(tmp_path))
-    netflix = [t for t in transazioni if "NETFLIX" in t.impresa]
-    assert len(netflix) == 2
-    assert netflix[0].id_transazione != netflix[1].id_transazione
-
-
-def test_reimportare_lo_stesso_csv_produce_gli_stessi_id(tmp_path):
-    primo = parse_revolut_csv(_scrivi(tmp_path))
-    secondo = parse_revolut_csv(_scrivi(tmp_path))
-    assert [t.id_transazione for t in primo] == [t.id_transazione for t in secondo]
-
-
-def test_le_transazioni_nascono_senza_label(tmp_path):
-    transazioni = parse_revolut_csv(_scrivi(tmp_path))
-    assert all(t.label is None and t.sottocategoria is None for t in transazioni)
-```
-
-- [ ] **Step 2: Esegui il test e verifica che fallisca**
-
-```bash
-.venv/Scripts/python -m pytest tests/test_revolut_parser.py -v
-```
-
-Atteso: FAIL con `ModuleNotFoundError: No module named 'budget.parsers'`.
-
-- [ ] **Step 3: Implementa `src/budget/parsers/base.py`**
-
-```python
-"""Modello normalizzato di una transazione, indipendente dalla fonte.
-
-Aggiungere una seconda fonte (Amex, conto bancario) significa scrivere un
-nuovo parser che produce Transazione, non rifattorizzare quello esistente.
-"""
-
-from __future__ import annotations
-
-from dataclasses import dataclass, replace
-from datetime import datetime
-from decimal import Decimal
-
-
-@dataclass(frozen=True)
-class Transazione:
-    id_transazione: str
-    conto_di_esecuzione: str
-    data_esecuzione: datetime
-    importo: Decimal
-    impresa: str
-    valuta: str
-    label: str | None = None
-    sottocategoria: str | None = None
-
-    def etichettata(self, label: str, sottocategoria: str | None) -> "Transazione":
-        return replace(self, label=label, sottocategoria=sottocategoria)
-```
-
-Crea anche `src/budget/parsers/__init__.py` vuoto.
-
-- [ ] **Step 4: Implementa `src/budget/parsers/revolut.py`**
-
-```python
-"""Parser del CSV esportato da Revolut.
-
-Due regole di filtro, entrambe deliberate:
-
-- Type == CARD_PAYMENT: la carta e' usata come ricaricabile, quindi TOPUP,
-  TRANSFER, EXCHANGE e ATM sono movimenti tra tasche dell'utente, non spese.
-- State == COMPLETED: una riga PENDING puo' cambiare importo o timestamp
-  quando si completa (ricattura al ristorante, cambio valuta). Importarla
-  significherebbe creare un ID che poi non corrisponde piu' alla riga finale.
-
-I rimborsi arrivano come CARD_PAYMENT con importo positivo e vengono importati:
-un reso Zalando deve abbassare il totale della label shopping.
-"""
-
-from __future__ import annotations
-
-import csv
-from datetime import datetime
-from decimal import Decimal
-from pathlib import Path
-
-from budget.fingerprint import assign_ids, row_fingerprint
-from budget.parsers.base import Transazione
-
-_TIPO_AMMESSO = "CARD_PAYMENT"
-_STATO_AMMESSO = "COMPLETED"
-_FORMATO_DATA = "%Y-%m-%d %H:%M:%S"
-
-
-def parse_revolut_csv(path: Path) -> list[Transazione]:
-    with Path(path).open(newline="", encoding="utf-8-sig") as handle:
-        righe = [
-            r
-            for r in csv.DictReader(handle)
-            if r["Type"].strip() == _TIPO_AMMESSO
-            and r["State"].strip() == _STATO_AMMESSO
-        ]
-
-    grezze = [
-        {
-            "conto_di_esecuzione": r["Product"].strip(),
-            "data_esecuzione": datetime.strptime(
-                r["Started Date"].strip(), _FORMATO_DATA
-            ),
-            "importo": Decimal(r["Amount"].strip()),
-            "impresa": r["Description"].strip(),
-            "valuta": r["Currency"].strip(),
-        }
-        for r in righe
-    ]
-
-    fingerprints = [
-        row_fingerprint(
-            data_esecuzione=g["data_esecuzione"],
-            importo=g["importo"],
-            impresa=g["impresa"],
-            conto=g["conto_di_esecuzione"],
-            valuta=g["valuta"],
-        )
-        for g in grezze
-    ]
-
-    return [
-        Transazione(id_transazione=id_tx, **grezza)
-        for id_tx, grezza in zip(assign_ids(fingerprints), grezze, strict=True)
-    ]
-```
-
-- [ ] **Step 5: Esegui il test e verifica che passi**
-
-```bash
-.venv/Scripts/python -m pytest tests/test_revolut_parser.py -v
-```
-
-Atteso: `7 passed`.
-
-- [ ] **Step 6: Verifica il parser contro un CSV reale**
-
-Il test usa un CSV sintetico. Prima di andare avanti, esegui il parser su un export vero depositato in `data/inbox/` e controlla che il conteggio abbia senso.
-
-```bash
-.venv/Scripts/python -c "
-from pathlib import Path
-from budget.parsers.revolut import parse_revolut_csv
-import csv, collections
-p = next(Path('data/inbox').glob('*.csv'))
-with p.open(newline='', encoding='utf-8-sig') as f:
-    tipi = collections.Counter(r['Type'] for r in csv.DictReader(f))
-print('Type presenti nel file:', dict(tipi))
-print('Transazioni importate:', len(parse_revolut_csv(p)))
-"
-```
-
-Se compaiono `Type` inattesi, fermati e chiedi all'utente se vanno importati prima di proseguire: scoprirlo a valle significherebbe ricaricare mesi di dati.
-
-- [ ] **Step 7: Commit**
-
-```bash
-git add src/budget/parsers tests/test_revolut_parser.py
-git commit -m "feat: parser CSV Revolut con filtro CARD_PAYMENT/COMPLETED"
-```
-
----
-
-### Task 4: Schema DB e runner di migrazioni
-
-**Files:**
-- Create: `src/budget/db.py`, `src/budget/migrate.py`
-- Create: `sql/001_transazioni.sql`, `sql/002_budget.sql`
-- Create: `tests/conftest.py`, `tests/test_schema_taxonomy.py`
-
-**Interfaces:**
-- Consumes: `budget.config.load_settings` (Task 0), `budget.taxonomy` (Task 1).
-- Produces: `budget.db.connect(dsn: str) -> psycopg.Connection`, `budget.migrate.run_migrations(conn, sql_dir: Path) -> list[str]` (ritorna le versioni applicate in questa esecuzione).
-
-- [ ] **Step 1: Scrivi le migrazioni SQL**
-
-`sql/001_transazioni.sql` — i valori nei CHECK replicano `taxonomy.LABELS`. Il test dello Step 5 verifica che restino allineati.
-
-```sql
-CREATE TABLE IF NOT EXISTS transazioni (
-    id_transazione      TEXT PRIMARY KEY,
-    conto_di_esecuzione TEXT          NOT NULL,
-    data_esecuzione     TIMESTAMP     NOT NULL,
-    importo             NUMERIC(10,2) NOT NULL,
-    impresa             TEXT          NOT NULL,
-    valuta              TEXT          NOT NULL,
-    label               TEXT          NOT NULL,
-    sottocategoria      TEXT,
-    CONSTRAINT label_valida CHECK (label IN (
-        'subscription svago',
-        'subscription info/lavoro',
-        'shopping',
-        'libri/studio',
-        'lifestyle',
-        'sport/health',
-        'tasse'
-    )),
-    CONSTRAINT sottocategoria_valida CHECK (sottocategoria IS NULL OR sottocategoria IN (
-        'cene', 'colazioni', 'vacanze', 'eventi',
-        'palestra', 'sport', 'esami', 'integratori', 'dentista'
-    ))
-);
-
-CREATE INDEX IF NOT EXISTS idx_transazioni_data
-    ON transazioni (data_esecuzione);
-```
-
-`sql/002_budget.sql`:
-
-```sql
-CREATE TABLE IF NOT EXISTS budget (
-    anno    SMALLINT      NOT NULL,
-    mese    SMALLINT      NOT NULL CHECK (mese BETWEEN 1 AND 12),
-    label   TEXT          NOT NULL,
-    importo NUMERIC(10,2) NOT NULL,
-    PRIMARY KEY (anno, mese, label),
-    CONSTRAINT budget_label_valida CHECK (label IN (
-        'subscription svago',
-        'subscription info/lavoro',
-        'shopping',
-        'libri/studio',
-        'lifestyle',
-        'sport/health',
-        'tasse'
-    ))
-);
-```
-
-- [ ] **Step 2: Implementa `src/budget/db.py` e `src/budget/migrate.py`**
-
-`src/budget/db.py`:
-
-```python
-"""Connessione Postgres diretta a Supabase.
-
-Connessione diretta (non client REST) perche' tutte le aggregazioni del
-Flusso 2 devono restare eseguite lato DB, in SQL vero.
-"""
-
-from __future__ import annotations
-
-import psycopg
-from psycopg.rows import dict_row
-
-
-def connect(dsn: str) -> psycopg.Connection:
-    return psycopg.connect(dsn, row_factory=dict_row)
-```
-
-`src/budget/migrate.py`:
-
-```python
-"""Runner di migrazioni: applica in ordine i file .sql non ancora eseguiti."""
-
-from __future__ import annotations
-
-from pathlib import Path
-
-import psycopg
-
-_TABELLA = """
-CREATE TABLE IF NOT EXISTS schema_migrations (
-    versione     TEXT PRIMARY KEY,
-    applicata_il TIMESTAMP NOT NULL DEFAULT now()
-)
-"""
-
-
-def run_migrations(conn: psycopg.Connection, sql_dir: Path) -> list[str]:
-    with conn.cursor() as cur:
-        cur.execute(_TABELLA)
-        cur.execute("SELECT versione FROM schema_migrations")
-        applicate = {r["versione"] for r in cur.fetchall()}
-
-        nuove: list[str] = []
-        for percorso in sorted(Path(sql_dir).glob("*.sql")):
-            versione = percorso.stem
-            if versione in applicate:
-                continue
-            cur.execute(percorso.read_text(encoding="utf-8"))
-            cur.execute(
-                "INSERT INTO schema_migrations (versione) VALUES (%s)", (versione,)
-            )
-            nuove.append(versione)
-    conn.commit()
-    return nuove
-```
-
-- [ ] **Step 3: Scrivi `tests/conftest.py`**
-
-La fixture apre una transazione e fa rollback: i test toccano il DB reale ma non lasciano righe. I test marcati `db` si saltano se `SUPABASE_DIRECT_CONNECTION` non è nell'ambiente.
-
-```python
-import os
-
-import pytest
-
-from budget.db import connect
-from budget.migrate import run_migrations
-from budget.config import load_settings
-
-
-@pytest.fixture(scope="session")
-def _dsn():
-    dsn = os.environ.get("SUPABASE_DIRECT_CONNECTION")
-    if not dsn:
-        from dotenv import load_dotenv
-
-        load_dotenv(override=False)
-        dsn = os.environ.get("SUPABASE_DIRECT_CONNECTION")
-    if not dsn:
-        pytest.skip("SUPABASE_DIRECT_CONNECTION non configurata")
-    return dsn
-
-
-@pytest.fixture(scope="session")
-def _schema_pronto(_dsn):
-    settings = load_settings()
-    with connect(_dsn) as conn:
-        run_migrations(conn, settings.sql_dir)
-    return True
-
-
-@pytest.fixture
-def conn(_dsn, _schema_pronto):
-    """Connessione con rollback automatico: nessun test lascia righe a DB."""
-    connessione = connect(_dsn)
-    try:
-        yield connessione
-    finally:
-        connessione.rollback()
-        connessione.close()
-```
-
-- [ ] **Step 4: Applica le migrazioni**
-
-```bash
-.venv/Scripts/python -c "
-from budget.config import load_settings
-from budget.db import connect
-from budget.migrate import run_migrations
-s = load_settings()
-with connect(s.supabase_dsn) as c:
-    print('applicate:', run_migrations(c, s.sql_dir))
-"
-```
-
-Atteso: `applicate: ['001_transazioni', '002_budget']`. Rieseguendo: `applicate: []`.
-
-- [ ] **Step 5: Scrivi il test di allineamento tassonomia ↔ CHECK**
-
-`tests/test_schema_taxonomy.py`. Questo test è il meccanismo che rende vero il «punto unico» del README: se aggiungi una label a `taxonomy.py` senza una migrazione SQL, fallisce.
-
-```python
-from datetime import datetime
-from decimal import Decimal
-
-import psycopg
-import pytest
-
-from budget import taxonomy
-
-pytestmark = pytest.mark.db
-
-
-def _inserisci(conn, label, sottocategoria, id_tx="test-1"):
-    with conn.cursor() as cur:
-        cur.execute(
-            """
-            INSERT INTO transazioni (id_transazione, conto_di_esecuzione,
-                data_esecuzione, importo, impresa, valuta, label, sottocategoria)
-            VALUES (%s, 'Current', %s, %s, 'TEST', 'EUR', %s, %s)
-            """,
-            (id_tx, datetime(2026, 1, 1), Decimal("-1.00"), label, sottocategoria),
-        )
-
-
-def test_ogni_label_della_tassonomia_e_accettata_dal_db(conn):
-    for i, label in enumerate(taxonomy.all_labels()):
-        sub = taxonomy.LABELS[label][0] if taxonomy.LABELS[label] else None
-        _inserisci(conn, label, sub, id_tx=f"label-{i}")
-
-
-def test_ogni_sottocategoria_della_tassonomia_e_accettata_dal_db(conn):
-    for i, sub in enumerate(taxonomy.all_sottocategorie()):
-        label = next(l for l, figli in taxonomy.LABELS.items() if sub in figli)
-        _inserisci(conn, label, sub, id_tx=f"sub-{i}")
-
-
-def test_il_db_rifiuta_una_label_inventata(conn):
-    with pytest.raises(psycopg.errors.CheckViolation):
-        _inserisci(conn, "criptovalute", None)
-
-
-def test_il_db_rifiuta_una_sottocategoria_inventata(conn):
-    with pytest.raises(psycopg.errors.CheckViolation):
-        _inserisci(conn, "lifestyle", "aperitivi")
-```
-
-- [ ] **Step 6: Esegui i test e verifica che passino**
-
-```bash
-.venv/Scripts/python -m pytest tests/test_schema_taxonomy.py -v
-```
-
-Atteso: `4 passed`.
-
-- [ ] **Step 7: Commit**
-
-```bash
-git add src/budget/db.py src/budget/migrate.py sql/ tests/conftest.py tests/test_schema_taxonomy.py
-git commit -m "feat: schema Postgres, runner migrazioni e test di allineamento tassonomia"
+git add schema.sql budget/db.py tests/conftest.py tests/test_db.py
+git commit -m "feat: schema Postgres riallineante e test di allineamento tassonomia"
 ```
 
 ---
@@ -1058,16 +120,16 @@ git commit -m "feat: schema Postgres, runner migrazioni e test di allineamento t
 ### Task 5: Repository — insert idempotente
 
 **Files:**
-- Create: `src/budget/repository.py`
-- Test: `tests/test_repository.py`
+- Modify: `budget/db.py` (aggiungi le scritture)
+- Test: aggiungi a `tests/test_db.py`
 
 **Interfaces:**
-- Consumes: `budget.parsers.base.Transazione` (Task 3), `budget.taxonomy.is_valid` (Task 1).
+- Consumes: `budget.core.Transazione` (Task 3), `budget.core.is_valid` (Task 1).
 - Produces: `insert_transazioni(conn, transazioni: Sequence[Transazione]) -> int` (ritorna il numero di righe *effettivamente inserite*, scartando i duplicati) e `save_budget(conn, anno: int, mese: int, voci: Mapping[str, Decimal]) -> None`.
 
 - [ ] **Step 1: Scrivi il test che fallisce**
 
-`tests/test_repository.py`:
+`tests/test_db.py`:
 
 ```python
 from datetime import datetime
@@ -1075,8 +137,8 @@ from decimal import Decimal
 
 import pytest
 
-from budget.parsers.base import Transazione
-from budget.repository import insert_transazioni, save_budget
+from budget.core import Transazione
+from budget.db import insert_transazioni, save_budget
 
 pytestmark = pytest.mark.db
 
@@ -1129,27 +191,23 @@ def test_save_budget_sovrascrive_il_mese(conn):
 - [ ] **Step 2: Esegui il test e verifica che fallisca**
 
 ```bash
-.venv/Scripts/python -m pytest tests/test_repository.py -v
+.venv/Scripts/python -m pytest tests/test_db.py -v
 ```
 
-Atteso: FAIL con `ModuleNotFoundError: No module named 'budget.repository'`.
+Atteso: FAIL con `ModuleNotFoundError: No module named 'budget.db'`.
 
-- [ ] **Step 3: Implementa `src/budget/repository.py`**
+- [ ] **Step 3: Aggiungi le scritture a `budget/db.py`**
 
 `ON CONFLICT DO NOTHING` è ciò che rende vero il criterio di successo #2 del README: l'idempotenza diventa una proprietà garantita dal DB, non una speranza.
 
 ```python
-"""Unico punto del sistema che scrive su Postgres."""
-
-from __future__ import annotations
-
+# In coda a budget/db.py, che resta l'unico modulo a scrivere su Postgres.
+# Nuovi import da aggiungere in testa al modulo:
 from collections.abc import Mapping, Sequence
 from decimal import Decimal
 
-import psycopg
-
-from budget import taxonomy
-from budget.parsers.base import Transazione
+from budget import core
+from budget.core import Transazione
 
 
 def insert_transazioni(
@@ -1158,7 +216,7 @@ def insert_transazioni(
     for t in transazioni:
         if t.label is None:
             raise ValueError(f"Transazione {t.id_transazione} senza label")
-        if not taxonomy.is_valid(t.label, t.sottocategoria):
+        if not core.is_valid(t.label, t.sottocategoria):
             raise ValueError(
                 f"Coppia non valida per {t.id_transazione}: "
                 f"({t.label!r}, {t.sottocategoria!r})"
@@ -1210,7 +268,7 @@ def save_budget(
 - [ ] **Step 4: Esegui il test e verifica che passi**
 
 ```bash
-.venv/Scripts/python -m pytest tests/test_repository.py -v
+.venv/Scripts/python -m pytest tests/test_db.py -v
 ```
 
 Atteso: `5 passed`.
@@ -1220,7 +278,7 @@ Se `test_reinserire_le_stesse_righe_non_crea_duplicati` fallisce perché `cur.ro
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/budget/repository.py tests/test_repository.py
+git add budget/db.py tests/test_db.py
 git commit -m "feat: repository con insert idempotente e salvataggio budget"
 ```
 
@@ -1229,44 +287,27 @@ git commit -m "feat: repository con insert idempotente e salvataggio budget"
 ### Task 6: Libreria di pattern merchant→label
 
 **Files:**
-- Create: `src/budget/labeling/__init__.py`, `src/budget/labeling/patterns.py`
-- Create: `sql/003_merchant_pattern.sql`
-- Test: `tests/test_patterns.py`
+- Create: `budget/labeling.py`
+- Test: `tests/test_labeling.py`
 
 **Interfaces:**
-- Consumes: `budget.taxonomy.is_valid` (Task 1).
-- Produces: `budget.labeling.patterns.Pattern` (frozen dataclass: `pattern: str`, `label: str`, `sottocategoria: str | None`), `match_pattern(impresa: str, patterns: Sequence[Pattern]) -> Pattern | None`, `load_patterns(conn) -> list[Pattern]`, `save_pattern(conn, pattern: Pattern) -> None`.
+- Consumes: `core.is_valid` (Task 1) e `core.Pattern` (già definita in `core.py`, con `.valida()`).
+- Produces: `match_pattern(impresa: str, patterns: Sequence[Pattern]) -> Pattern | None`, `load_patterns(conn) -> list[Pattern]`, `save_pattern(conn, pattern: Pattern) -> None`.
 
 **Perché la libreria vive a DB e non in un JSON.** È dato mutabile scritto dal flusso interattivo. In un JSON tracciato da git, ogni import sporcherebbe il working tree. Il DB è già la sede della persistenza e lo script ha già la connessione aperta.
 
-- [ ] **Step 1: Scrivi la migrazione `sql/003_merchant_pattern.sql`**
+- [ ] **Step 1: Verifica che la tabella esista**
 
-```sql
-CREATE TABLE IF NOT EXISTS merchant_pattern (
-    pattern        TEXT PRIMARY KEY,
-    label          TEXT NOT NULL,
-    sottocategoria TEXT,
-    creato_il      TIMESTAMP NOT NULL DEFAULT now(),
-    CONSTRAINT pattern_label_valida CHECK (label IN (
-        'subscription svago',
-        'subscription info/lavoro',
-        'shopping',
-        'libri/studio',
-        'lifestyle',
-        'sport/health',
-        'tasse'
-    ))
-);
-```
+La tabella `merchant_pattern` è già in `schema.sql` (Task 4), con il CHECK sulla label riallineato a ogni esecuzione: nessuna migrazione da scrivere.
 
 - [ ] **Step 2: Scrivi il test che fallisce**
 
-`tests/test_patterns.py`:
+`tests/test_labeling.py`:
 
 ```python
 import pytest
 
-from budget.labeling.patterns import (
+from budget.labeling import (
     Pattern,
     load_patterns,
     match_pattern,
@@ -1318,12 +359,12 @@ def test_salvare_due_volte_lo_stesso_pattern_aggiorna(conn):
 - [ ] **Step 3: Esegui il test e verifica che fallisca**
 
 ```bash
-.venv/Scripts/python -m pytest tests/test_patterns.py -v
+.venv/Scripts/python -m pytest tests/test_labeling.py -v
 ```
 
 Atteso: FAIL con `ModuleNotFoundError: No module named 'budget.labeling'`.
 
-- [ ] **Step 4: Implementa `src/budget/labeling/patterns.py`**
+- [ ] **Step 4: Implementa `budget/labeling.py`**
 
 Il matching è per sottostringa perché i merchant nei CSV arrivano sporchi (`PAYPAL *NETFLIX`, `NETFLIX.COM AMSTERDAM`). Vince il pattern più lungo così che una regola specifica possa sovrascriverne una generica.
 
@@ -1338,25 +379,10 @@ quasi totalita' delle transazioni, quindi il costo API tende a zero.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 
 import psycopg
 
-from budget import taxonomy
-
-
-@dataclass(frozen=True)
-class Pattern:
-    pattern: str
-    label: str
-    sottocategoria: str | None
-
-    def valida(self) -> "Pattern":
-        if not taxonomy.is_valid(self.label, self.sottocategoria):
-            raise ValueError(
-                f"Coppia non valida: ({self.label!r}, {self.sottocategoria!r})"
-            )
-        return self
+from budget.core import Pattern
 
 
 def match_pattern(impresa: str, patterns: Sequence[Pattern]) -> Pattern | None:
@@ -1387,27 +413,19 @@ def save_pattern(conn: psycopg.Connection, pattern: Pattern) -> None:
         )
 ```
 
-Crea anche `src/budget/labeling/__init__.py` vuoto.
 
-- [ ] **Step 5: Applica la migrazione ed esegui i test**
+- [ ] **Step 5: Esegui i test**
 
 ```bash
-.venv/Scripts/python -c "
-from budget.config import load_settings
-from budget.db import connect
-from budget.migrate import run_migrations
-s = load_settings()
-with connect(s.supabase_dsn) as c: print('applicate:', run_migrations(c, s.sql_dir))
-"
-.venv/Scripts/python -m pytest tests/test_patterns.py -v
+.venv/Scripts/python -m pytest tests/test_labeling.py -v
 ```
 
-Atteso: `applicate: ['003_merchant_pattern']`, poi `7 passed`.
+Atteso: `7 passed`.
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add src/budget/labeling sql/003_merchant_pattern.sql tests/test_patterns.py
+git add budget/labeling.py tests/test_labeling.py
 git commit -m "feat: libreria di pattern merchant con matching per sottostringa"
 ```
 
@@ -1416,27 +434,28 @@ git commit -m "feat: libreria di pattern merchant con matching per sottostringa"
 ### Task 7: Proposta di etichetta via API Anthropic
 
 **Files:**
-- Create: `src/budget/labeling/claude.py`
-- Test: `tests/test_claude_labeling.py`
+- Modify: `budget/core.py` (aggiungi la costante `MODELLO`), `budget/labeling.py` (aggiungi la proposta via API)
+- Test: aggiungi a `tests/test_labeling.py`
 
 **Interfaces:**
-- Consumes: `budget.taxonomy` (Task 1).
-- Produces: `budget.labeling.claude.Proposta` (Pydantic `BaseModel` con `label: str`, `sottocategoria: str | None`, `motivazione: str`), `budget.labeling.claude.build_client(api_key: str) -> anthropic.Anthropic`, `budget.labeling.claude.propose_label(client, impresa: str) -> Proposta`.
+- Consumes: `budget.core` (Task 1).
+- Produces: `budget.labeling.Proposta` (Pydantic `BaseModel` con `label: str`, `sottocategoria: str | None`, `motivazione: str`), `budget.labeling.build_client(api_key: str) -> anthropic.Anthropic`, `budget.labeling.propose_label(client, impresa: str) -> Proposta`.
 
-Usa `client.messages.parse()` con un modello Pydantic: è la sostituzione supportata del prefill (rimosso su Opus 4.8) e garantisce che la risposta rispetti lo schema. `effort: "low"` perché è una classificazione breve.
+Usa `client.messages.parse()` con un modello Pydantic: è la sostituzione supportata del prefill (non più supportato) e garantisce che la risposta rispetti lo schema. `effort: "low"` perché è una classificazione breve.
 
 - [ ] **Step 1: Scrivi il test che fallisce**
 
 Il test non chiama la rete: inietta un client finto. Verifica ciò che ci interessa davvero — che il prompt contenga la tassonomia, che il modello sia quello giusto, che una proposta incoerente venga rifiutata.
 
-`tests/test_claude_labeling.py`:
+`tests/test_labeling.py`:
 
 ```python
 from types import SimpleNamespace
 
 import pytest
 
-from budget.labeling.claude import Proposta, propose_label
+from budget import core
+from budget.labeling import Proposta, propose_label
 
 
 class FakeMessages:
@@ -1459,10 +478,10 @@ def test_ritorna_la_proposta_del_modello():
     assert propose_label(client, "ZALANDO SE").label == "shopping"
 
 
-def test_usa_opus_4_8():
+def test_usa_il_modello_condiviso():
     client = FakeClient(Proposta(label="shopping", sottocategoria=None, motivazione="x"))
     propose_label(client, "ZALANDO SE")
-    assert client.messages.chiamata["model"] == "claude-opus-4-8"
+    assert client.messages.chiamata["model"] == core.MODELLO
 
 
 def test_il_prompt_contiene_la_tassonomia_e_il_merchant():
@@ -1489,14 +508,16 @@ def test_una_proposta_incoerente_solleva():
 - [ ] **Step 2: Esegui il test e verifica che fallisca**
 
 ```bash
-.venv/Scripts/python -m pytest tests/test_claude_labeling.py -v
+.venv/Scripts/python -m pytest tests/test_labeling.py -v
 ```
 
-Atteso: FAIL con `ModuleNotFoundError: No module named 'budget.labeling.claude'`.
+Atteso: FAIL con `ModuleNotFoundError: No module named 'budget.labeling'`.
 
-- [ ] **Step 3: Implementa `src/budget/labeling/claude.py`**
+- [ ] **Step 3: Aggiungi `MODELLO` a `core.py` e la proposta a `budget/labeling.py`**
 
-Nota sul prompt caching: il system prompt è di circa 300 token, ben sotto i 4096 minimi cacheabili su Opus 4.8. Aggiungere `cache_control` pagherebbe il premio di scrittura senza mai produrre una lettura. Non farlo.
+In `budget/core.py`, tra le costanti: `MODELLO = "claude-sonnet-5"`. È l'unico punto da toccare per cambiare modello; i prompt si cambiano nelle costanti `SYSTEM` dei moduli chiamanti.
+
+Nota sul prompt caching: il system prompt è di circa 300 token, ben sotto la soglia minima cacheabile. Aggiungere `cache_control` pagherebbe il premio di scrittura senza mai produrre una lettura. Non farlo.
 
 ```python
 """Proposta di etichetta per i merchant che nessun pattern locale riconosce."""
@@ -1506,9 +527,8 @@ from __future__ import annotations
 import anthropic
 from pydantic import BaseModel
 
-from budget import taxonomy
-
-MODELLO = "claude-opus-4-8"
+from budget import core
+from budget.core import MODELLO
 
 
 class Proposta(BaseModel):
@@ -1519,7 +539,7 @@ class Proposta(BaseModel):
 
 def _tassonomia_testuale() -> str:
     righe = []
-    for label, figli in taxonomy.LABELS.items():
+    for label, figli in core.LABELS.items():
         if figli:
             righe.append(f"- {label} (sottocategorie: {', '.join(figli)})")
         else:
@@ -1556,7 +576,7 @@ def propose_label(client: anthropic.Anthropic, impresa: str) -> Proposta:
         output_format=Proposta,
     )
     proposta = risposta.parsed_output
-    if not taxonomy.is_valid(proposta.label, proposta.sottocategoria):
+    if not core.is_valid(proposta.label, proposta.sottocategoria):
         raise ValueError(
             f"Proposta non valida per {impresa!r}: "
             f"({proposta.label!r}, {proposta.sottocategoria!r})"
@@ -1567,7 +587,7 @@ def propose_label(client: anthropic.Anthropic, impresa: str) -> Proposta:
 - [ ] **Step 4: Esegui il test e verifica che passi**
 
 ```bash
-.venv/Scripts/python -m pytest tests/test_claude_labeling.py -v
+.venv/Scripts/python -m pytest tests/test_labeling.py -v
 ```
 
 Atteso: `5 passed`.
@@ -1578,8 +598,8 @@ I test usano un client finto: serve un colpo vero per sapere che l'SDK è config
 
 ```bash
 .venv/Scripts/python -c "
-from budget.config import load_settings
-from budget.labeling.claude import build_client, propose_label
+from budget.core import load_settings
+from budget.labeling import build_client, propose_label
 c = build_client(load_settings().anthropic_api_key)
 print(propose_label(c, 'NETFLIX.COM AMSTERDAM'))
 print(propose_label(c, 'MCFIT PALESTRA MILANO'))
@@ -1591,7 +611,7 @@ Atteso: due proposte coerenti (`subscription svago` / `sport/health` + `palestra
 - [ ] **Step 6: Commit**
 
 ```bash
-git add src/budget/labeling/claude.py tests/test_claude_labeling.py
+git add budget/core.py budget/labeling.py tests/test_labeling.py
 git commit -m "feat: proposta di etichetta via API Anthropic con output strutturato"
 ```
 
@@ -1600,25 +620,25 @@ git commit -m "feat: proposta di etichetta via API Anthropic con output struttur
 ### Task 8: Human-in-the-loop a terminale
 
 **Files:**
-- Create: `src/budget/labeling/interactive.py`
-- Test: `tests/test_interactive.py`
+- Modify: `budget/labeling.py` (aggiungi il loop di conferma)
+- Test: aggiungi a `tests/test_labeling.py`
 
 **Interfaces:**
-- Consumes: `budget.labeling.claude.Proposta` (Task 7), `budget.labeling.patterns.Pattern` (Task 6), `budget.taxonomy` (Task 1).
-- Produces: `budget.labeling.interactive.conferma(impresa: str, proposta: Proposta, input_fn=input, print_fn=print) -> Pattern`.
+- Consumes: `budget.labeling.Proposta` (Task 7), `budget.labeling.Pattern` (Task 6), `budget.core` (Task 1).
+- Produces: `budget.labeling.conferma(impresa: str, proposta: Proposta, input_fn=input, print_fn=print) -> Pattern`.
 
 `input_fn` e `print_fn` sono iniettabili: è ciò che rende il loop testabile senza terminale.
 
 - [ ] **Step 1: Scrivi il test che fallisce**
 
-`tests/test_interactive.py`:
+`tests/test_labeling.py`:
 
 ```python
 import pytest
 
-from budget.labeling.claude import Proposta
-from budget.labeling.interactive import conferma
-from budget.labeling.patterns import Pattern
+from budget.labeling import Proposta
+from budget.labeling import conferma
+from budget.labeling import Pattern
 
 
 def _risposte(*valori):
@@ -1678,37 +698,28 @@ def test_il_pattern_vuoto_ricade_sul_merchant_intero():
 - [ ] **Step 2: Esegui il test e verifica che fallisca**
 
 ```bash
-.venv/Scripts/python -m pytest tests/test_interactive.py -v
+.venv/Scripts/python -m pytest tests/test_labeling.py -v
 ```
 
-Atteso: FAIL con `ModuleNotFoundError: No module named 'budget.labeling.interactive'`.
+Atteso: FAIL con `ModuleNotFoundError: No module named 'budget.labeling'`.
 
-- [ ] **Step 3: Implementa `src/budget/labeling/interactive.py`**
+- [ ] **Step 3: Aggiungi il loop di conferma a `budget/labeling.py`**
 
 Il razionale del README: evitare che un'etichetta sbagliata si cristallizzi e si propaghi in silenzio. Solo le regole validate dall'utente entrano nella libreria.
 
 ```python
-"""Conferma umana delle proposte di Claude, a terminale.
-
-Solo le regole che l'utente approva entrano nella libreria di pattern.
-Il volume di merchant nuovi e' basso (pochi al mese), quindi l'interattivita'
-non pesa sul ciclo mensile.
-"""
-
-from __future__ import annotations
-
+# Conferma umana delle proposte di Claude, a terminale. Solo le regole che
+# l'utente approva entrano nella libreria di pattern; il volume di merchant
+# nuovi e' basso (pochi al mese), quindi l'interattivita' non pesa.
+# Proposta, Pattern e core sono gia' nel modulo: da aggiungere solo Callable.
 from collections.abc import Callable
-
-from budget import taxonomy
-from budget.labeling.claude import Proposta
-from budget.labeling.patterns import Pattern
 
 
 def _chiedi_label(input_fn: Callable[[str], str], print_fn: Callable[..., None]) -> str:
     while True:
-        print_fn("Label ammesse: " + ", ".join(taxonomy.all_labels()))
+        print_fn("Label ammesse: " + ", ".join(core.all_labels()))
         label = input_fn("Label: ").strip()
-        if label in taxonomy.LABELS:
+        if label in core.LABELS:
             return label
         print_fn(f"  '{label}' non e' una label valida. Riprova.")
 
@@ -1716,7 +727,7 @@ def _chiedi_label(input_fn: Callable[[str], str], print_fn: Callable[..., None])
 def _chiedi_sottocategoria(
     label: str, input_fn: Callable[[str], str], print_fn: Callable[..., None]
 ) -> str | None:
-    figli = taxonomy.LABELS[label]
+    figli = core.LABELS[label]
     if not figli:
         return None
     while True:
@@ -1754,7 +765,7 @@ def conferma(
 - [ ] **Step 4: Esegui il test e verifica che passi**
 
 ```bash
-.venv/Scripts/python -m pytest tests/test_interactive.py -v
+.venv/Scripts/python -m pytest tests/test_labeling.py -v
 ```
 
 Atteso: `5 passed`.
@@ -1762,7 +773,7 @@ Atteso: `5 passed`.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/budget/labeling/interactive.py tests/test_interactive.py
+git add budget/labeling.py tests/test_labeling.py
 git commit -m "feat: conferma interattiva delle proposte di etichetta"
 ```
 
@@ -1774,7 +785,7 @@ git commit -m "feat: conferma interattiva delle proposte di etichetta"
 - Create: `scripts/import_csv.py`
 
 **Interfaces:**
-- Consumes: `load_settings` (Task 0), `parse_revolut_csv` (Task 3), `connect` + `run_migrations` (Task 4), `insert_transazioni` (Task 5), `load_patterns` + `save_pattern` + `match_pattern` (Task 6), `build_client` + `propose_label` (Task 7), `conferma` (Task 8).
+- Consumes: `load_settings` (Task 0), `parse_revolut_csv` (Task 3), `connect` + `apply_schema` (Task 4), `insert_transazioni` (Task 5), `load_patterns` + `save_pattern` + `match_pattern` (Task 6), `build_client` + `propose_label` (Task 7), `conferma` (Task 8).
 - Produces: nessuna interfaccia per task successive. È un entry point.
 
 Lo script è sottile: nessuna business logic, solo orchestrazione. Ogni pezzo che chiama è già testato.
@@ -1793,34 +804,37 @@ import shutil
 import sys
 from pathlib import Path
 
-from budget.config import load_settings
-from budget.db import connect
-from budget.labeling.claude import build_client, propose_label
-from budget.labeling.interactive import conferma
-from budget.labeling.patterns import load_patterns, match_pattern, save_pattern
-from budget.migrate import run_migrations
-from budget.parsers.revolut import parse_revolut_csv
-from budget.repository import insert_transazioni
+from budget.core import load_settings, parse_revolut_csv
+from budget.db import apply_schema, connect, insert_transazioni
+from budget.labeling import (
+    build_client,
+    conferma,
+    load_patterns,
+    match_pattern,
+    propose_label,
+    save_pattern,
+)
 
 
 def main() -> int:
     settings = load_settings()
 
-    csv_files = sorted(settings.inbox_dir.glob("*.csv"))
+    csv_files = sorted(settings.data_dir.glob("*.csv"))
     if not csv_files:
-        print(f"Nessun CSV in {settings.inbox_dir}. Depositane uno e rilancia.")
+        print(f"Nessun CSV in {settings.data_dir}. Depositane uno e rilancia.")
         return 1
 
     client = build_client(settings.anthropic_api_key)
 
     with connect(settings.supabase_dsn) as conn:
-        run_migrations(conn, settings.sql_dir)
+        apply_schema(conn, settings.schema_path)
+        conn.commit()
         patterns = load_patterns(conn)
 
         for percorso in csv_files:
             print(f"\n=== {percorso.name} ===")
             transazioni = parse_revolut_csv(percorso)
-            print(f"{len(transazioni)} transazioni CARD_PAYMENT/COMPLETED")
+            print(f"{len(transazioni)} transazioni Card Payment/Card Refund COMPLETED")
 
             etichettate = []
             for tx in transazioni:
@@ -1845,8 +859,10 @@ def main() -> int:
             duplicate = len(transazioni) - inserite
             print(f"Inserite {inserite}, gia' presenti {duplicate}")
 
-            shutil.move(str(percorso), settings.processed_dir / percorso.name)
-            print(f"Spostato in {settings.processed_dir}")
+            processed = settings.data_dir / "processed"
+            processed.mkdir(exist_ok=True)
+            shutil.move(str(percorso), processed / percorso.name)
+            print(f"Spostato in {processed}")
 
     return 0
 
@@ -1857,7 +873,7 @@ if __name__ == "__main__":
 
 - [ ] **Step 2: Esegui il flusso su un CSV reale**
 
-Deposita un export Revolut in `data/inbox/` e lancia:
+Deposita un export Revolut in `data/` e lancia:
 
 ```bash
 .venv/Scripts/python scripts/import_csv.py
@@ -1870,7 +886,7 @@ Atteso: lo script chiede conferma per ogni merchant nuovo, poi stampa `Inserite 
 Questo è il criterio di successo #2 del README. Verificalo, non darlo per scontato.
 
 ```bash
-cp data/processed/*.csv data/inbox/
+cp data/processed/*.csv data/
 .venv/Scripts/python scripts/import_csv.py
 ```
 
@@ -1888,13 +904,13 @@ git commit -m "feat: script di import ed etichettatura (Flusso 1)"
 ### Task 10: Aggregazioni SQL
 
 **Files:**
-- Create: `src/budget/queries.py`
-- Test: `tests/test_queries.py`
+- Modify: `budget/db.py` (aggiungi le aggregazioni)
+- Test: aggiungi a `tests/test_db.py`
 
 **Interfaces:**
-- Consumes: `budget.taxonomy.ONE_SHOT_SUBCATEGORIES` (Task 1).
+- Consumes: `budget.core.ONE_SHOT_SUBCATEGORIES` (Task 1).
 - Produces:
-  - `budget.queries.RigaConfronto` (frozen dataclass: `label: str`, `previsto: Decimal`, `effettivo: Decimal`).
+  - usa `core.RigaConfronto` (già definita in `core.py`, con la proprietà `scarto`).
   - `confronto_mensile(conn, anno: int, mese: int) -> list[RigaConfronto]` — una riga per ogni label che appare nel budget o nelle spese del mese, ordinate per effettivo decrescente.
   - `storico_per_label(conn, anno: int, mese: int, n_mesi: int, escludi_one_shot: bool) -> list[dict]` — righe `{"anno", "mese", "label", "speso"}` per gli `n_mesi` **precedenti** a (anno, mese).
 
@@ -1902,7 +918,7 @@ Tutte le somme sono `GROUP BY` in SQL: Python riceve risultati già compatti, co
 
 - [ ] **Step 1: Scrivi il test che fallisce**
 
-`tests/test_queries.py`:
+`tests/test_db.py`:
 
 ```python
 from datetime import datetime
@@ -1910,8 +926,8 @@ from decimal import Decimal
 
 import pytest
 
-from budget.queries import confronto_mensile, storico_per_label
-from budget.repository import save_budget
+from budget.db import confronto_mensile, storico_per_label
+from budget.db import save_budget
 
 pytestmark = pytest.mark.db
 
@@ -1985,26 +1001,19 @@ def test_storico_puo_escludere_le_sottocategorie_one_shot(conn):
 - [ ] **Step 2: Esegui il test e verifica che fallisca**
 
 ```bash
-.venv/Scripts/python -m pytest tests/test_queries.py -v
+.venv/Scripts/python -m pytest tests/test_db.py -v
 ```
 
-Atteso: FAIL con `ModuleNotFoundError: No module named 'budget.queries'`.
+Atteso: FAIL con `ModuleNotFoundError: No module named 'budget.db'`.
 
-- [ ] **Step 3: Implementa `src/budget/queries.py`**
+- [ ] **Step 3: Aggiungi le aggregazioni a `budget/db.py`**
 
 `FULL OUTER JOIN` perché una label può avere budget senza spese (le tasse previste ma non ancora pagate) o spese senza budget (una categoria nuova).
 
 ```python
-"""Estrazioni e totali: tutto in SQL, lato DB."""
-
-from __future__ import annotations
-
-from dataclasses import dataclass
-from decimal import Decimal
-
-import psycopg
-
-from budget import taxonomy
+# In coda a budget/db.py — estrazioni e totali: tutto in SQL, lato DB.
+# psycopg e core sono gia' importati; da aggiungere solo RigaConfronto.
+from budget.core import RigaConfronto
 
 _CONFRONTO = """
 WITH speso AS (
@@ -2043,17 +1052,6 @@ ORDER BY 1, 2, 3
 """
 
 
-@dataclass(frozen=True)
-class RigaConfronto:
-    label: str
-    previsto: Decimal
-    effettivo: Decimal
-
-    @property
-    def scarto(self) -> Decimal:
-        return self.effettivo - self.previsto
-
-
 def confronto_mensile(
     conn: psycopg.Connection, anno: int, mese: int
 ) -> list[RigaConfronto]:
@@ -2077,7 +1075,7 @@ def storico_per_label(
                 "mese": mese,
                 "n_mesi": n_mesi,
                 "escludi": escludi_one_shot,
-                "one_shot": list(taxonomy.ONE_SHOT_SUBCATEGORIES),
+                "one_shot": list(core.ONE_SHOT_SUBCATEGORIES),
             },
         )
         return cur.fetchall()
@@ -2086,7 +1084,7 @@ def storico_per_label(
 - [ ] **Step 4: Esegui il test e verifica che passi**
 
 ```bash
-.venv/Scripts/python -m pytest tests/test_queries.py -v
+.venv/Scripts/python -m pytest tests/test_db.py -v
 ```
 
 Atteso: `7 passed`.
@@ -2094,7 +1092,7 @@ Atteso: `7 passed`.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/budget/queries.py tests/test_queries.py
+git add budget/db.py tests/test_db.py
 git commit -m "feat: aggregazioni mensili e storico per label in SQL"
 ```
 
@@ -2103,11 +1101,11 @@ git commit -m "feat: aggregazioni mensili e storico per label in SQL"
 ### Task 11: Forecast con media ponderata
 
 **Files:**
-- Create: `src/budget/forecast.py`
+- Create: `budget/forecast.py`
 - Test: `tests/test_forecast.py`
 
 **Interfaces:**
-- Consumes: `budget.taxonomy.SUBSCRIPTION_LABELS`, `MANUAL_ONLY_LABELS` (Task 1); l'output di `storico_per_label` (Task 10).
+- Consumes: `budget.core.SUBSCRIPTION_LABELS`, `MANUAL_ONLY_LABELS` (Task 1); l'output di `storico_per_label` (Task 10).
 - Produces: `budget.forecast.PESI: dict[int, float]` e `genera_forecast(storico: list[dict], anno: int, mese: int) -> dict[str, Decimal]`.
 
 `storico` è già filtrato dalle one-shot a monte (la query lo fa in SQL). Qui restano tre regole: subscription invariate, `MANUAL_ONLY_LABELS` a zero, tutto il resto in media ponderata.
@@ -2187,7 +1185,7 @@ def test_storico_vuoto_da_forecast_vuoto():
 
 Atteso: FAIL con `ModuleNotFoundError: No module named 'budget.forecast'`.
 
-- [ ] **Step 3: Implementa `src/budget/forecast.py`**
+- [ ] **Step 3: Implementa `budget/forecast.py`**
 
 ```python
 """Flusso 3: generazione del budget previsionale.
@@ -2206,7 +1204,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 import pandas as pd
 
-from budget import taxonomy
+from budget import core
 
 # offset in mesi (1 = ultimo mese chiuso) -> peso. Prima taratura, da affinare.
 PESI: dict[int, float] = {1: 0.4, 2: 0.3, 3: 0.2, 4: 0.1}
@@ -2236,10 +1234,10 @@ def genera_forecast(
 
     forecast: dict[str, Decimal] = {}
     for label, gruppo in df.groupby("label"):
-        if label in taxonomy.MANUAL_ONLY_LABELS:
+        if label in core.MANUAL_ONLY_LABELS:
             # Il codice non puo' prevederle: l'utente le inserisce nel passo interattivo.
             forecast[label] = Decimal("0.00")
-        elif label in taxonomy.SUBSCRIPTION_LABELS:
+        elif label in core.SUBSCRIPTION_LABELS:
             # Importi fissi: riporta l'ultimo mese disponibile, senza media.
             ultimo = gruppo.loc[gruppo["offset"].idxmin()]
             forecast[label] = _arrotonda(Decimal(ultimo["speso"]))
@@ -2267,7 +1265,7 @@ Atteso: `7 passed`.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/budget/forecast.py tests/test_forecast.py
+git add budget/forecast.py tests/test_forecast.py
 git commit -m "feat: forecast con media ponderata, subscription invariate, tasse manuali"
 ```
 
@@ -2276,11 +1274,11 @@ git commit -m "feat: forecast con media ponderata, subscription invariate, tasse
 ### Task 12: Rendering HTML e grafici
 
 **Files:**
-- Create: `src/budget/render.py`, `src/budget/templates/dashboard.html.j2`
+- Create: `budget/render.py`, `budget/templates/dashboard.html.j2`
 - Test: `tests/test_render.py`
 
 **Interfaces:**
-- Consumes: `budget.queries.RigaConfronto` (Task 10).
+- Consumes: `core.RigaConfronto` (da `budget.core`).
 - Produces: `budget.render.render_dashboard(righe: Sequence[RigaConfronto], anno: int, mese: int, sintesi: str, output_dir: Path) -> Path`.
 
 **Scelte di visualizzazione.** Il confronto previsto-vs-effettivo per label è un confronto di *magnitudine* tra due serie sulle stesse categorie: barre raggruppate, un solo asse Y (mai due scale). Due serie → legenda sempre presente, quindi l'identità non è mai affidata al solo colore. Slot categorici 1 e 2 della palette validata: blu `#2a78d6` (previsto) e aqua `#1baf7a` (effettivo). L'aqua sta sotto 3:1 di contrasto sulla superficie chiara, quindi si applica la *relief rule*: la dashboard include sempre la tabella dei valori sotto il grafico. Estremi delle barre arrotondati a 4px ancorati alla baseline, griglia recessiva, tooltip su hover.
@@ -2294,7 +1292,7 @@ import json
 import re
 from decimal import Decimal
 
-from budget.queries import RigaConfronto
+from budget.core import RigaConfronto
 from budget.render import render_dashboard
 
 RIGHE = [
@@ -2352,7 +1350,7 @@ def test_i_totali_sono_corretti(tmp_path):
 
 Atteso: FAIL con `ModuleNotFoundError: No module named 'budget.render'`.
 
-- [ ] **Step 3: Scrivi `src/budget/templates/dashboard.html.j2`**
+- [ ] **Step 3: Scrivi `budget/templates/dashboard.html.j2`**
 
 ```html
 <!doctype html>
@@ -2504,7 +1502,7 @@ new Chart(document.getElementById("confronto"), {
 </html>
 ```
 
-- [ ] **Step 4: Implementa `src/budget/render.py`**
+- [ ] **Step 4: Implementa `budget/render.py`**
 
 ```python
 """Rendering della dashboard HTML."""
@@ -2517,7 +1515,7 @@ from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from budget.queries import RigaConfronto
+from budget.core import RigaConfronto
 
 _TEMPLATES = Path(__file__).parent / "templates"
 
@@ -2587,7 +1585,7 @@ Il validator controlla i colori, non il layout. Genera una dashboard e aprila.
 .venv/Scripts/python -c "
 from decimal import Decimal
 from pathlib import Path
-from budget.queries import RigaConfronto
+from budget.core import RigaConfronto
 from budget.render import render_dashboard
 righe = [
     RigaConfronto('lifestyle', Decimal('300.00'), Decimal('412.50')),
@@ -2605,7 +1603,7 @@ Controlla a occhio: etichette dell'asse X non sovrapposte, barre non tagliate, n
 - [ ] **Step 7: Commit**
 
 ```bash
-git add src/budget/render.py src/budget/templates tests/test_render.py
+git add budget/render.py budget/templates tests/test_render.py
 git commit -m "feat: dashboard HTML con grafico a barre raggruppate e tabella dei valori"
 ```
 
@@ -2614,11 +1612,11 @@ git commit -m "feat: dashboard HTML con grafico a barre raggruppate e tabella de
 ### Task 13: Sintesi narrativa
 
 **Files:**
-- Create: `src/budget/narrative.py`
+- Create: `budget/narrative.py`
 - Test: `tests/test_narrative.py`
 
 **Interfaces:**
-- Consumes: `budget.queries.RigaConfronto` (Task 10) e l'output di `storico_per_label` (Task 10).
+- Consumes: `core.RigaConfronto` (da `budget.core`) e l'output di `storico_per_label` (Task 10).
 - Produces: `budget.narrative.genera_sintesi(client, righe: Sequence[RigaConfronto], storico: list[dict], anno: int, mese: int) -> str`.
 
 Il README §9 è esplicito: commento **descrittivo, non prescrittivo**. Niente consigli, niente alert. Il modello riceve anche i totali storici per label, così può cogliere i trend («cene in aumento per il terzo mese di fila») e non solo la fotografia del mese.
@@ -2631,8 +1629,9 @@ Il README §9 è esplicito: commento **descrittivo, non prescrittivo**. Niente c
 from decimal import Decimal
 from types import SimpleNamespace
 
+from budget import core
+from budget.core import RigaConfronto
 from budget.narrative import genera_sintesi
-from budget.queries import RigaConfronto
 
 RIGHE = [RigaConfronto("lifestyle", Decimal("300.00"), Decimal("412.50"))]
 STORICO = [
@@ -2661,10 +1660,10 @@ def test_ritorna_il_testo_del_modello():
     assert genera_sintesi(FakeClient(), RIGHE, STORICO, 2026, 7) == "Le cene sono in aumento."
 
 
-def test_usa_opus_4_8():
+def test_usa_il_modello_condiviso():
     client = FakeClient()
     genera_sintesi(client, RIGHE, STORICO, 2026, 7)
-    assert client.messages.chiamata["model"] == "claude-opus-4-8"
+    assert client.messages.chiamata["model"] == core.MODELLO
 
 
 def test_il_prompt_contiene_confronto_e_storico():
@@ -2713,9 +1712,9 @@ def test_ignora_i_blocchi_non_testuali():
 
 Atteso: FAIL con `ModuleNotFoundError: No module named 'budget.narrative'`.
 
-- [ ] **Step 3: Implementa `src/budget/narrative.py`**
+- [ ] **Step 3: Implementa `budget/narrative.py`**
 
-`thinking` adattivo con `effort: "medium"`: è un compito di scrittura, non una classificazione. I blocchi `thinking` arrivano con testo vuoto (default `display: "omitted"` su Opus 4.8), quindi vanno filtrati per tipo prima di leggere il testo.
+`thinking` adattivo con `effort: "medium"`: è un compito di scrittura, non una classificazione. I blocchi `thinking` arrivano con testo vuoto (default `display: "omitted"`), quindi vanno filtrati per tipo prima di leggere il testo.
 
 ```python
 """Flusso 4: sintesi narrativa del mese, prodotta da Claude."""
@@ -2726,9 +1725,7 @@ from collections.abc import Sequence
 
 import anthropic
 
-from budget.queries import RigaConfronto
-
-MODELLO = "claude-opus-4-8"
+from budget.core import MODELLO, RigaConfronto
 
 SYSTEM = """Scrivi il commento narrativo di una dashboard di budget personale.
 
@@ -2796,7 +1793,7 @@ Atteso: `6 passed`.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/budget/narrative.py tests/test_narrative.py
+git add budget/narrative.py tests/test_narrative.py
 git commit -m "feat: sintesi narrativa descrittiva del mese"
 ```
 
@@ -2825,11 +1822,11 @@ from __future__ import annotations
 import sys
 from datetime import date
 
-from budget.config import load_settings
+from budget.core import load_settings
 from budget.db import connect
-from budget.labeling.claude import build_client
+from budget.labeling import build_client
 from budget.narrative import genera_sintesi
-from budget.queries import confronto_mensile, storico_per_label
+from budget.db import confronto_mensile, storico_per_label
 from budget.render import render_dashboard
 
 
@@ -2887,12 +1884,12 @@ git commit -m "feat: script di analisi mensile e dashboard (Flussi 2 e 4)"
 ### Task 15: Flusso 3 — script di generazione budget
 
 **Files:**
-- Create: `scripts/generate_budget.py`, `src/budget/templates/budget.html.j2`
-- Modify: `src/budget/render.py` (aggiungi `render_budget`)
+- Create: `scripts/generate_budget.py`, `budget/templates/budget.html.j2`
+- Modify: `budget/render.py` (aggiungi `render_budget`)
 - Test: `tests/test_render.py` (aggiungi i test di `render_budget`)
 
 **Interfaces:**
-- Consumes: `storico_per_label` (Task 10), `genera_forecast` (Task 11), `save_budget` (Task 5), `taxonomy` (Task 1).
+- Consumes: `storico_per_label` (Task 10), `genera_forecast` (Task 11), `save_budget` (Task 5), la tassonomia di `core` (Task 1).
 - Produces: `budget.render.render_budget(voci: Mapping[str, Decimal], anno: int, mese: int, output_dir: Path) -> Path`.
 
 - [ ] **Step 1: Scrivi il test che fallisce**
@@ -2921,7 +1918,7 @@ def test_render_budget_scrive_il_file(tmp_path):
 
 Atteso: FAIL con `ImportError: cannot import name 'render_budget'`.
 
-- [ ] **Step 3: Scrivi `src/budget/templates/budget.html.j2`**
+- [ ] **Step 3: Scrivi `budget/templates/budget.html.j2`**
 
 Una tabella, non un grafico: un budget è una lista di importi preventivati, non un confronto. Il grafico arriverà a fine mese con la dashboard.
 
@@ -2981,7 +1978,7 @@ Una tabella, non un grafico: un budget è una lista di importi preventivati, non
 </html>
 ```
 
-- [ ] **Step 4: Aggiungi `render_budget` a `src/budget/render.py`**
+- [ ] **Step 4: Aggiungi `render_budget` a `budget/render.py`**
 
 In coda al file:
 
@@ -3026,13 +2023,13 @@ import sys
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from budget import taxonomy
-from budget.config import load_settings
+from budget import core
+from budget.core import load_settings
 from budget.db import connect
 from budget.forecast import genera_forecast
-from budget.queries import storico_per_label
+from budget.db import storico_per_label
 from budget.render import render_budget
-from budget.repository import save_budget
+from budget.db import save_budget
 
 
 def _periodo(argv: list[str]) -> tuple[int, int]:
@@ -3045,14 +2042,14 @@ def _periodo(argv: list[str]) -> tuple[int, int]:
 def _rivedi(voci: dict[str, Decimal]) -> dict[str, Decimal]:
     """Human-in-the-loop: spese preventivate che il codice non puo' prevedere."""
     print("\nProposta del forecast:")
-    for label in taxonomy.all_labels():
+    for label in core.all_labels():
         proposto = voci.get(label, Decimal("0.00"))
-        nota = "  <- da inserire a mano" if label in taxonomy.MANUAL_ONLY_LABELS else ""
+        nota = "  <- da inserire a mano" if label in core.MANUAL_ONLY_LABELS else ""
         print(f"  {label:<26} {proposto:>10}{nota}")
 
     print("\nInvio per accettare, oppure digita il nuovo importo.")
     riviste: dict[str, Decimal] = {}
-    for label in taxonomy.all_labels():
+    for label in core.all_labels():
         proposto = voci.get(label, Decimal("0.00"))
         while True:
             risposta = input(f"  {label} [{proposto}]: ").strip().replace(",", ".")
@@ -3113,7 +2110,7 @@ Atteso: tutti i test passano. Riporta il numero esatto; se qualcosa fallisce, di
 - [ ] **Step 9: Commit**
 
 ```bash
-git add scripts/generate_budget.py src/budget/render.py src/budget/templates/budget.html.j2 tests/test_render.py
+git add scripts/generate_budget.py budget/render.py budget/templates/budget.html.j2 tests/test_render.py
 git commit -m "feat: script di generazione budget con revisione interattiva (Flusso 3)"
 ```
 
@@ -3123,17 +2120,17 @@ git commit -m "feat: script di generazione budget con revisione interattiva (Flu
 
 | Sezione | Dove è implementata |
 |---|---|
-| §4 Architettura a tre livelli | SQL in `queries.py`, Python in `forecast.py`, HTML in `render.py` |
-| §5 Schema dati | `sql/001`, `sql/002`; `analisi_mesi` fuori scope per decisione esplicita |
-| §5 Idempotenza | `fingerprint.py` + `ON CONFLICT DO NOTHING` in `repository.py` |
-| §5 Tassonomia in un punto unico | `taxonomy.py` + `tests/test_schema_taxonomy.py` |
+| §4 Architettura a tre livelli | SQL in `db.py`, Python in `forecast.py`, HTML in `render.py` |
+| §5 Schema dati | `schema.sql`; `analisi_mesi` fuori scope per decisione esplicita |
+| §5 Idempotenza | `row_fingerprint`/`assign_ids` in `core.py` + `ON CONFLICT DO NOTHING` in `db.py` |
+| §5 Tassonomia in un punto unico | `core.LABELS` + `tests/test_db.py` |
 | §6 Flusso 1 | Task 3, 6, 7, 8, 9 |
 | §7 Flusso 2 | Task 10, 12, 14 |
 | §8 Flusso 3 | Task 11, 15 |
 | §9 Flusso 4 | Task 13, 14 |
-| §10 Secondo parser | `parsers/base.Transazione` è il contratto; serve solo un nuovo modulo in `parsers/` |
+| §10 Secondo parser | `core.Transazione` è il contratto; un nuovo parser è una nuova funzione accanto a `parse_revolut_csv` |
 | §10 Flag `one_shot` per transazione | Evoluzione: colonna booleana su `transazioni`, override di `ONE_SHOT_SUBCATEGORIES` |
-| §11 Segreti | `config.py`, `.gitignore` |
+| §11 Segreti | `load_settings` in `core.py`, `.gitignore` |
 | §12 Criteri di successo | #1 Task 15 Step 7 · #2 Task 9 Step 3 · #3 Task 6 · #4 `PESI` in `forecast.py` |
 
 ## Decisioni prese in fase di pianificazione
@@ -3145,3 +2142,4 @@ Queste sono scelte mie, non del README. Se una non convince, è il punto giusto 
 3. **`tasse` è proposta a zero dal forecast.** Il README dice che le tasse rientrano nel passo interattivo, non nella media. Ho reso la regola esplicita con `MANUAL_ONLY_LABELS` invece di lasciarla implicita.
 4. **I test che toccano il DB usano Supabase reale con rollback.** Alternativa scartata: testcontainers, che richiede Docker su Windows per un progetto personale. Costo: i test `db` si saltano senza connessione.
 5. **Il budget HTML è una tabella, non un grafico.** Un budget è una lista di importi preventivati; non c'è confronto da mostrare finché il mese non è chiuso.
+6. **Niente migrazioni: `schema.sql` unico e riallineante.** Un solo ambiente e un solo utente: il versionamento delle migrazioni non avrebbe consumatori. I CHECK vengono droppati e ricreati a ogni esecuzione dello schema, quindi riapplicarlo riallinea sempre il DB alla tassonomia senza toccare le righe.
