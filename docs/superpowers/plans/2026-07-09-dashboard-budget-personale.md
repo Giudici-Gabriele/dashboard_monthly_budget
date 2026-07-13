@@ -1280,7 +1280,7 @@ git commit -m "feat: forecast con media ponderata, subscription invariate, tasse
 
 ---
 
-### Task 12: Rendering HTML e grafici
+### Task 12: Rendering HTML e grafici — ✅ COMPLETATO
 
 **Files:**
 - Create: `budget/render.py`, `budget/templates/dashboard.html.j2`

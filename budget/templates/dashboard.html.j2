@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Budget {{ mese_nome }} {{ anno }}</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --surface-1: #fcfcfb;
+    --page: #f9f9f7;
+    --text-primary: #0b0b0b;
+    --text-secondary: #52514e;
+    --muted: #898781;
+    --grid: #e1e0d9;
+    --baseline: #c3c2b7;
+    --series-previsto: #2a78d6;
+    --series-effettivo: #1baf7a;
+    --critical: #d03b3b;
+    --good: #006300;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --surface-1: #1a1a19;
+      --page: #0d0d0d;
+      --text-primary: #ffffff;
+      --text-secondary: #c3c2b7;
+      --grid: #2c2c2a;
+      --baseline: #383835;
+      --series-previsto: #3987e5;
+      --series-effettivo: #199e70;
+      --critical: #e34948;
+      --good: #0ca30c;
+    }
+  }
+  body {
+    margin: 0; padding: 2rem;
+    background: var(--page); color: var(--text-primary);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 900px; margin: 0 auto; }
+  h1 { font-size: 1.5rem; margin: 0 0 .25rem; }
+  .sommario { color: var(--text-secondary); margin: 0 0 2rem; }
+  section {
+    background: var(--surface-1); border-radius: 12px; padding: 1.5rem;
+    margin-bottom: 1.5rem; border: 1px solid var(--baseline);
+  }
+  h2 { font-size: 1rem; margin: 0 0 1rem; color: var(--text-secondary); font-weight: 600; }
+  .sintesi p { line-height: 1.6; margin: 0 0 1rem; }
+  .sintesi p:last-child { margin-bottom: 0; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: .5rem .75rem; border-bottom: 1px solid var(--grid); }
+  th:first-child, td:first-child { text-align: left; font-variant-numeric: normal; }
+  th { color: var(--muted); font-weight: 500; font-size: .85rem; }
+  tfoot td { font-weight: 600; border-bottom: none; border-top: 2px solid var(--baseline); }
+  .sopra { color: var(--critical); }
+  .sotto { color: var(--good); }
+  .grafico { position: relative; height: 380px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Budget {{ mese_nome }} {{ anno }}</h1>
+  <p class="sommario">
+    Previsto {{ totale_previsto }} &middot; Effettivo {{ totale_effettivo }}
+  </p>
+
+  <section>
+    <h2>Previsto vs effettivo per categoria</h2>
+    <div class="grafico"><canvas id="confronto"></canvas></div>
+  </section>
+
+  <section>
+    <h2>Dettaglio</h2>
+    <table>
+      <thead>
+        <tr><th>Categoria</th><th>Previsto</th><th>Effettivo</th><th>Scarto</th></tr>
+      </thead>
+      <tbody>
+        {% for r in righe %}
+        <tr>
+          <td>{{ r.label }}</td>
+          <td>{{ r.previsto | euro }}</td>
+          <td>{{ r.effettivo | euro }}</td>
+          <td class="{{ 'sopra' if r.scarto > 0 else 'sotto' }}">{{ r.scarto | euro }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr>
+          <td>Totale</td>
+          <td>{{ totale_previsto }}</td>
+          <td>{{ totale_effettivo }}</td>
+          <td class="{{ 'sopra' if scarto_totale > 0 else 'sotto' }}">{{ scarto_totale | euro }}</td>
+        </tr>
+      </tfoot>
+    </table>
+  </section>
+
+  <section class="sintesi">
+    <h2>Sintesi del mese</h2>
+    {% for paragrafo in paragrafi %}<p>{{ paragrafo }}</p>{% endfor %}
+  </section>
+</main>
+
+<script type="application/json" id="chart-data">{{ dati_grafico | tojson }}</script>
+<script>
+const dati = JSON.parse(document.getElementById("chart-data").textContent);
+const stile = getComputedStyle(document.documentElement);
+const v = (nome) => stile.getPropertyValue(nome).trim();
+
+new Chart(document.getElementById("confronto"), {
+  type: "bar",
+  data: {
+    labels: dati.labels,
+    datasets: [
+      { label: "Previsto", data: dati.previsto,  backgroundColor: v("--series-previsto") },
+      { label: "Effettivo", data: dati.effettivo, backgroundColor: v("--series-effettivo") },
+    ],
+  },
+  options: {
+    maintainAspectRatio: false,
+    borderRadius: 4,
+    borderSkipped: "bottom",
+    barPercentage: 0.8,
+    plugins: {
+      legend: { position: "top", align: "start", labels: { color: v("--text-secondary"), boxWidth: 12 } },
+      tooltip: {
+        callbacks: {
+          label: (c) => `${c.dataset.label}: ${c.parsed.y.toLocaleString("it-IT", {style: "currency", currency: "EUR"})}`,
+        },
+      },
+    },
+    scales: {
+      x: { grid: { display: false }, border: { color: v("--baseline") }, ticks: { color: v("--muted") } },
+      y: {
+        beginAtZero: true,
+        grid: { color: v("--grid"), drawTicks: false },
+        border: { display: false },
+        ticks: { color: v("--muted"), callback: (val) => val.toLocaleString("it-IT") + " €" },
+      },
+    },
+  },
+});
+</script>
+</body>
+</html>
