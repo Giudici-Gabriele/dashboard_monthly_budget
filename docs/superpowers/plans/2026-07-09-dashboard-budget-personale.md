@@ -910,7 +910,7 @@ git commit -m "feat: script di import ed etichettatura (Flusso 1)"
 
 ---
 
-### Task 10: Aggregazioni SQL
+### Task 10: Aggregazioni SQL — ✅ COMPLETATO
 
 **Files:**
 - Modify: `budget/db.py` (aggiungi le aggregazioni)

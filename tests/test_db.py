@@ -197,3 +197,100 @@ def test_save_budget_sovrascrive_il_mese(conn):
             "SELECT importo FROM budget WHERE anno=2026 AND mese=7 AND label='acquisti'"
         )
         assert cur.fetchone()["importo"] == Decimal("150.00")
+
+
+# ----------------------- aggregazioni SQL (Task 10) ------------------------
+
+
+@pytest.fixture
+def conn_vuoto(conn):
+    """Come `conn`, ma parte da transazioni/budget vuote: le aggregazioni
+    lavorano su un DB pulito senza vedere i dati reali gia' importati. Il
+    DELETE vive nella transazione del test e il rollback di `conn` lo annulla,
+    quindi le righe vere restano intatte."""
+    with conn.cursor() as cur:
+        cur.execute("DELETE FROM transazioni")
+        cur.execute("DELETE FROM budget")
+    return conn
+
+
+def _spesa(conn, id_tx, data, importo, label, sottocategoria=None):
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO transazioni (id_transazione, conto_di_esecuzione,
+                data_esecuzione, importo, impresa, valuta, label, sottocategoria)
+            VALUES (%s, 'Current', %s, %s, 'X', 'EUR', %s, %s)
+            """,
+            (id_tx, data, Decimal(importo), label, sottocategoria),
+        )
+
+
+def test_confronto_somma_le_spese_del_mese(conn_vuoto):
+    from budget.db import confronto_mensile, save_budget
+
+    _spesa(conn_vuoto, "a", datetime(2026, 7, 5), "-30.00", "acquisti")
+    _spesa(conn_vuoto, "b", datetime(2026, 7, 20), "-20.00", "acquisti")
+    save_budget(conn_vuoto, 2026, 7, {"acquisti": Decimal("60.00")})
+
+    righe = confronto_mensile(conn_vuoto, 2026, 7)
+    assert righe == [
+        core.RigaConfronto(
+            label="acquisti", previsto=Decimal("60.00"), effettivo=Decimal("50.00")
+        )
+    ]
+
+
+def test_il_rimborso_abbassa_il_totale(conn_vuoto):
+    from budget.db import confronto_mensile
+
+    _spesa(conn_vuoto, "a", datetime(2026, 7, 5), "-30.00", "acquisti")
+    _spesa(conn_vuoto, "b", datetime(2026, 7, 6), "10.00", "acquisti")  # reso
+    righe = confronto_mensile(conn_vuoto, 2026, 7)
+    assert righe[0].effettivo == Decimal("20.00")
+
+
+def test_esclude_i_mesi_adiacenti(conn_vuoto):
+    from budget.db import confronto_mensile
+
+    _spesa(conn_vuoto, "a", datetime(2026, 6, 30, 23, 59), "-99.00", "acquisti")
+    _spesa(conn_vuoto, "b", datetime(2026, 8, 1, 0, 0), "-99.00", "acquisti")
+    _spesa(conn_vuoto, "c", datetime(2026, 7, 15), "-10.00", "acquisti")
+    righe = confronto_mensile(conn_vuoto, 2026, 7)
+    assert righe[0].effettivo == Decimal("10.00")
+
+
+def test_una_label_a_budget_senza_spese_compare_con_effettivo_zero(conn_vuoto):
+    from budget.db import confronto_mensile, save_budget
+
+    save_budget(conn_vuoto, 2026, 7, {"tasse": Decimal("400.00")})
+    righe = confronto_mensile(conn_vuoto, 2026, 7)
+    tasse = next(r for r in righe if r.label == "tasse")
+    assert tasse.previsto == Decimal("400.00")
+    assert tasse.effettivo == Decimal("0")
+
+
+def test_una_spesa_senza_budget_compare_con_previsto_zero(conn_vuoto):
+    from budget.db import confronto_mensile
+
+    _spesa(conn_vuoto, "a", datetime(2026, 7, 5), "-30.00", "acquisti")
+    righe = confronto_mensile(conn_vuoto, 2026, 7)
+    assert righe[0].previsto == Decimal("0")
+
+
+def test_storico_prende_i_mesi_precedenti_non_quello_corrente(conn_vuoto):
+    from budget.db import storico_per_label
+
+    _spesa(conn_vuoto, "a", datetime(2026, 6, 5), "-10.00", "acquisti")
+    _spesa(conn_vuoto, "b", datetime(2026, 7, 5), "-99.00", "acquisti")
+    righe = storico_per_label(conn_vuoto, 2026, 7, n_mesi=4, escludi_one_shot=False)
+    assert {(r["anno"], r["mese"]) for r in righe} == {(2026, 6)}
+
+
+def test_storico_puo_escludere_le_sottocategorie_one_shot(conn_vuoto):
+    from budget.db import storico_per_label
+
+    _spesa(conn_vuoto, "a", datetime(2026, 6, 5), "-1200.00", "lifestyle", "vacanze")
+    _spesa(conn_vuoto, "b", datetime(2026, 6, 6), "-40.00", "lifestyle", "cene")
+    righe = storico_per_label(conn_vuoto, 2026, 7, n_mesi=4, escludi_one_shot=True)
+    assert righe[0]["speso"] == Decimal("40.00")

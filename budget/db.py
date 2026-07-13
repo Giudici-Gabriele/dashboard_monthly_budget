@@ -16,7 +16,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from budget import core
-from budget.core import Transazione
+from budget.core import RigaConfronto, Transazione
 
 
 def connect(dsn: str) -> psycopg.Connection:
@@ -92,3 +92,82 @@ def save_budget(
             """,
             [(anno, mese, label, importo) for label, importo in voci.items()],
         )
+
+
+# ----------------- estrazioni e totali: tutto in SQL, lato DB ----------------
+#
+# Il DB restituisce risultati gia' compatti (una riga per label/mese); Python
+# applica solo pesi e confronti a valle. FULL OUTER JOIN nel confronto perche'
+# una label puo' avere budget senza spese (tasse previste ma non pagate) o
+# spese senza budget (categoria nuova).
+
+_CONFRONTO = """
+WITH speso AS (
+    SELECT label, SUM(-importo) AS effettivo
+    FROM transazioni
+    WHERE data_esecuzione >= make_timestamp(%(anno)s, %(mese)s, 1, 0, 0, 0)
+      AND data_esecuzione <  make_timestamp(%(anno)s, %(mese)s, 1, 0, 0, 0)
+                             + INTERVAL '1 month'
+    GROUP BY label
+),
+previsto AS (
+    SELECT label, importo AS previsto
+    FROM budget
+    WHERE anno = %(anno)s AND mese = %(mese)s
+)
+SELECT COALESCE(s.label, p.label)      AS label,
+       COALESCE(p.previsto, 0)         AS previsto,
+       COALESCE(s.effettivo, 0)        AS effettivo
+FROM speso s
+FULL OUTER JOIN previsto p ON p.label = s.label
+ORDER BY effettivo DESC, label
+"""
+
+_STORICO = """
+SELECT EXTRACT(YEAR  FROM data_esecuzione)::int AS anno,
+       EXTRACT(MONTH FROM data_esecuzione)::int AS mese,
+       label,
+       SUM(-importo) AS speso
+FROM transazioni
+WHERE data_esecuzione >= make_timestamp(%(anno)s, %(mese)s, 1, 0, 0, 0)
+                         - make_interval(months => %(n_mesi)s)
+  AND data_esecuzione <  make_timestamp(%(anno)s, %(mese)s, 1, 0, 0, 0)
+  AND (NOT %(escludi)s OR sottocategoria IS NULL
+       OR NOT (sottocategoria = ANY(%(one_shot)s)))
+GROUP BY 1, 2, 3
+ORDER BY 1, 2, 3
+"""
+
+
+def confronto_mensile(
+    conn: psycopg.Connection, anno: int, mese: int
+) -> list[RigaConfronto]:
+    """Previsto vs effettivo per ogni label che compare a budget o nelle spese
+    del mese, ordinate per effettivo decrescente."""
+    with conn.cursor() as cur:
+        cur.execute(_CONFRONTO, {"anno": anno, "mese": mese})
+        return [RigaConfronto(**riga) for riga in cur.fetchall()]
+
+
+def storico_per_label(
+    conn: psycopg.Connection,
+    anno: int,
+    mese: int,
+    n_mesi: int,
+    escludi_one_shot: bool,
+) -> list[dict]:
+    """Speso per label negli `n_mesi` precedenti a (anno, mese), quello corrente
+    escluso. Con escludi_one_shot le sottocategorie non ricorrenti sono tolte a
+    monte, cosi' non inquinano la media del forecast."""
+    with conn.cursor() as cur:
+        cur.execute(
+            _STORICO,
+            {
+                "anno": anno,
+                "mese": mese,
+                "n_mesi": n_mesi,
+                "escludi": escludi_one_shot,
+                "one_shot": list(core.ONE_SHOT_SUBCATEGORIES),
+            },
+        )
+        return cur.fetchall()
