@@ -1107,7 +1107,7 @@ git commit -m "feat: aggregazioni mensili e storico per label in SQL"
 
 ---
 
-### Task 11: Forecast con media ponderata
+### Task 11: Forecast con media ponderata — ✅ COMPLETATO
 
 **Files:**
 - Create: `budget/forecast.py`
