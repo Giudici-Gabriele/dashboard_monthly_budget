@@ -195,6 +195,13 @@ def conferma(
     else:
         label, sottocategoria = proposta.label, proposta.sottocategoria
 
+    # Il pattern deve essere una sottostringa del merchant, altrimenti non
+    # aggancerebbe mai la riga che si sta etichettando (es. "hbomax" salvato su
+    # "Max"): si ripete finche' non lo e'. L'Invio sul default e' sempre valido.
     default = impresa.lower()
-    pattern = input_fn(f"  Pattern da salvare [{default}]: ").strip().lower() or default
+    while True:
+        pattern = input_fn(f"  Pattern da salvare [{default}]: ").strip().lower() or default
+        if pattern in default:
+            break
+        print_fn(f"  '{pattern}' non compare in '{impresa}': non aggancerebbe questo merchant. Riprova.")
     return Pattern(pattern, label, sottocategoria).valida()

@@ -218,3 +218,16 @@ def test_il_pattern_vuoto_ricade_sul_merchant_intero():
         "ZALANDO SE", proposta, input_fn=_risposte("", ""), print_fn=lambda *_: None
     )
     assert risultato.pattern == "zalando se"
+
+
+def test_rifiuta_un_pattern_che_non_e_sottostringa_del_merchant():
+    # Guardrail: 'hbomax' non compare in 'Max', quindi non aggancerebbe mai
+    # questo merchant. Va rifiutato e richiesto finche' non e' una sottostringa.
+    proposta = Proposta(label="subscription svago", sottocategoria=None, motivazione="x")
+    risultato = conferma(
+        "Max",
+        proposta,
+        input_fn=_risposte("", "hbomax", "max"),
+        print_fn=lambda *_: None,
+    )
+    assert risultato == Pattern("max", "subscription svago", None)
