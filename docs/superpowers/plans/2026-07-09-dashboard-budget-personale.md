@@ -1618,7 +1618,7 @@ git commit -m "feat: dashboard HTML con grafico a barre raggruppate e tabella de
 
 ---
 
-### Task 13: Sintesi narrativa
+### Task 13: Sintesi narrativa — ✅ COMPLETATO
 
 **Files:**
 - Create: `budget/narrative.py`
