@@ -9,7 +9,7 @@ la relief rule: la tabella dei valori sotto il grafico e' sempre inclusa.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from decimal import Decimal
 from pathlib import Path
 
@@ -69,5 +69,23 @@ def render_dashboard(
     )
 
     percorso = Path(output_dir) / f"dashboard-{anno}-{mese:02d}.html"
+    percorso.write_text(html, encoding="utf-8")
+    return percorso
+
+
+def render_budget(
+    voci: Mapping[str, Decimal], anno: int, mese: int, output_dir: Path
+) -> Path:
+    """HTML del budget previsionale: una tabella, non un grafico. Un budget e'
+    una lista di importi preventivati, non un confronto; il grafico arriva a
+    fine mese con la dashboard. Voci ordinate per importo decrescente."""
+    ordinate = sorted(voci.items(), key=lambda kv: kv[1], reverse=True)
+    html = _environment().get_template("budget.html.j2").render(
+        voci=ordinate,
+        anno=anno,
+        mese_nome=_MESI[mese - 1],
+        totale=sum(voci.values(), Decimal("0")),
+    )
+    percorso = Path(output_dir) / f"budget-{anno}-{mese:02d}.html"
     percorso.write_text(html, encoding="utf-8")
     return percorso

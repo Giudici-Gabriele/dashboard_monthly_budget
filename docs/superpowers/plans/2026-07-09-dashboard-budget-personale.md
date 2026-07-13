@@ -1890,7 +1890,7 @@ git commit -m "feat: script di analisi mensile e dashboard (Flussi 2 e 4)"
 
 ---
 
-### Task 15: Flusso 3 — script di generazione budget
+### Task 15: Flusso 3 — script di generazione budget — 🔨 IMPLEMENTATO, ciclo interattivo da eseguire
 
 **Files:**
 - Create: `scripts/generate_budget.py`, `budget/templates/budget.html.j2`

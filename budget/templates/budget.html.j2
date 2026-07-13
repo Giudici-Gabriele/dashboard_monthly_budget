@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Budget previsionale {{ mese_nome }} {{ anno }}</title>
+<style>
+  :root {
+    --surface-1: #fcfcfb; --page: #f9f9f7;
+    --text-primary: #0b0b0b; --text-secondary: #52514e;
+    --muted: #898781; --grid: #e1e0d9; --baseline: #c3c2b7;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --surface-1: #1a1a19; --page: #0d0d0d;
+      --text-primary: #ffffff; --text-secondary: #c3c2b7;
+      --grid: #2c2c2a; --baseline: #383835;
+    }
+  }
+  body {
+    margin: 0; padding: 2rem; background: var(--page); color: var(--text-primary);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 640px; margin: 0 auto; }
+  h1 { font-size: 1.5rem; margin: 0 0 1.5rem; }
+  section {
+    background: var(--surface-1); border-radius: 12px; padding: 1.5rem;
+    border: 1px solid var(--baseline);
+  }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: .5rem .75rem; border-bottom: 1px solid var(--grid); }
+  th:first-child, td:first-child { text-align: left; font-variant-numeric: normal; }
+  th { color: var(--muted); font-weight: 500; font-size: .85rem; }
+  tfoot td { font-weight: 600; border-bottom: none; border-top: 2px solid var(--baseline); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Budget previsionale &mdash; {{ mese_nome }} {{ anno }}</h1>
+  <section>
+    <table>
+      <thead><tr><th>Categoria</th><th>Importo previsto</th></tr></thead>
+      <tbody>
+        {% for label, importo in voci %}
+        <tr><td>{{ label }}</td><td>{{ importo | euro }}</td></tr>
+        {% endfor %}
+      </tbody>
+      <tfoot><tr><td>Totale</td><td>{{ totale | euro }}</td></tr></tfoot>
+    </table>
+  </section>
+</main>
+</body>
+</html>

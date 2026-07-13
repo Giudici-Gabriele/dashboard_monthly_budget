@@ -59,3 +59,25 @@ def test_i_totali_sono_corretti(tmp_path):
     html = render_dashboard(RIGHE, 2026, 7, "x", tmp_path).read_text(encoding="utf-8")
     assert "260,00" in html  # previsto totale
     assert "230,00" in html  # effettivo totale
+
+
+# ------------------------- budget previsionale (Task 15) -------------------
+
+
+def test_render_budget_scrive_il_file(tmp_path):
+    from budget.render import render_budget
+
+    percorso = render_budget({"acquisti": Decimal("150.00")}, 2026, 8, tmp_path)
+    assert percorso.name == "budget-2026-08.html"
+    html = percorso.read_text(encoding="utf-8")
+    assert "acquisti" in html
+    assert "150,00" in html
+
+
+def test_render_budget_ordina_per_importo_decrescente(tmp_path):
+    from budget.render import render_budget
+
+    voci = {"acquisti": Decimal("50.00"), "lifestyle": Decimal("300.00")}
+    html = render_budget(voci, 2026, 8, tmp_path).read_text(encoding="utf-8")
+    # lifestyle (300) deve comparire prima di acquisti (50) nella tabella.
+    assert html.index("lifestyle") < html.index("acquisti")
