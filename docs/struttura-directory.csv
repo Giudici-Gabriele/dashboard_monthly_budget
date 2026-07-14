@@ -1,0 +1,33 @@
+Id,Nome,CosaFa,ParentId
+1,dashboard_budget_mensile/,"Root del progetto: budget mensile da CSV Revolut a dashboard",
+2,README.md,"Specifica funzionale: i 4 flussi, schema dati, scope v1",1
+3,CLAUDE.md,"Guida per Claude Code: comandi, architettura, invarianti",1
+4,pyproject.toml,"Dipendenze e metadati (psycopg, pandas, anthropic, jinja2, pydantic)",1
+5,schema.sql,"Schema Postgres riallineante: 3 tabelle + CHECK sulle label",1
+6,.gitignore,"Esclude .env, .venv, i CSV e gli HTML generati",1
+7,budget/,"Package Python: tutta la logica di business",1
+8,budget/__init__.py,"Marca budget/ come package",7
+9,core.py,"Nucleo puro: config, tassonomia, modelli, fingerprint, parser Revolut",7
+10,db.py,"Unico modulo che tocca Postgres: connessione, schema, scritture, aggregazioni SQL",7
+11,labeling.py,"Etichettatura ibrida: pattern locali + proposta Claude + conferma umana",7
+12,forecast.py,"Budget previsionale: media ponderata in pandas",7
+13,narrative.py,"Sintesi narrativa del mese via API Claude",7
+14,render.py,"Jinja2 -> HTML di dashboard e budget",7
+15,templates/,"Template Jinja2 per l'HTML",7
+16,dashboard.html.j2,"Dashboard: grafico Chart.js + tabella + sintesi",15
+17,budget.html.j2,"Budget previsionale: tabella degli importi",15
+18,scripts/,"Entry point da terminale: solo orchestrazione, niente logica",1
+19,import_csv.py,"Flusso 1: import CSV, etichettatura, caricamento a DB",18
+20,analyze_month.py,"Flussi 2+4: analisi mensile + dashboard con sintesi",18
+21,generate_budget.py,"Flusso 3: forecast + revisione interattiva + budget HTML",18
+22,tests/,"Suite pytest: un file di test per modulo",1
+23,conftest.py,"Fixture DB con rollback (marker db)",22
+24,test_core.py,"Test del nucleo: tassonomia, fingerprint, parser",22
+25,test_db.py,"Test DB: allineamento tassonomia, scritture, aggregazioni",22
+26,test_labeling.py,"Test etichettatura: pattern, proposta, conferma",22
+27,test_forecast.py,"Test forecast: media ponderata",22
+28,test_render.py,"Test rendering HTML (dashboard e budget)",22
+29,test_narrative.py,"Test sintesi narrativa",22
+30,data/,"CSV Revolut in ingresso; sottocartella processed/ per gli importati",1
+31,output/,"HTML generati: dashboard e budget",1
+32,docs/,"README di dominio, specifiche di design, questo schema",1

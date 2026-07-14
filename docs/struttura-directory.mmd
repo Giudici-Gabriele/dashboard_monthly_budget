@@ -1,0 +1,37 @@
+graph TD
+  root["dashboard_budget_mensile/ — root del progetto"]
+
+  root --> readme["README.md — specifica funzionale: i 4 flussi e lo schema dati"]
+  root --> claude["CLAUDE.md — guida al progetto: comandi, architettura, invarianti"]
+  root --> pyproj["pyproject.toml — dipendenze e metadati del pacchetto"]
+  root --> schema["schema.sql — schema Postgres riallineante: 3 tabelle + CHECK label"]
+  root --> gitig[".gitignore — esclude .env, .venv, CSV e HTML generati"]
+  root --> budget["budget/ — package: tutta la logica di business"]
+  root --> scripts["scripts/ — entry point da terminale, solo orchestrazione"]
+  root --> tests["tests/ — suite pytest, un file per modulo"]
+  root --> data["data/ — CSV Revolut in ingresso; processed/ per gli importati"]
+  root --> output["output/ — HTML generati: dashboard e budget"]
+  root --> docs["docs/ — specifiche di design e questo schema"]
+
+  budget --> core["core.py — nucleo puro: config, tassonomia, modelli, fingerprint, parser Revolut"]
+  budget --> db["db.py — unico modulo che tocca Postgres: schema, scritture, aggregazioni SQL"]
+  budget --> labeling["labeling.py — etichettatura ibrida: pattern locali, proposta Claude, conferma umana"]
+  budget --> forecast["forecast.py — budget previsionale: media ponderata in pandas"]
+  budget --> narrative["narrative.py — sintesi narrativa del mese via API Claude"]
+  budget --> render["render.py — Jinja2 genera dashboard e budget in HTML"]
+  budget --> templates["templates/ — template Jinja2"]
+
+  templates --> dashj["dashboard.html.j2 — grafico Chart.js, tabella e sintesi"]
+  templates --> budgj["budget.html.j2 — tabella degli importi previsti"]
+
+  scripts --> impcsv["import_csv.py — Flusso 1: import CSV, etichettatura, carico a DB"]
+  scripts --> analyze["analyze_month.py — Flussi 2+4: analisi mensile e dashboard con sintesi"]
+  scripts --> genbudget["generate_budget.py — Flusso 3: forecast, revisione interattiva, budget HTML"]
+
+  tests --> conftest["conftest.py — fixture DB con rollback, marker db"]
+  tests --> tcore["test_core.py — nucleo: tassonomia, fingerprint, parser"]
+  tests --> tdb["test_db.py — DB: allineamento tassonomia, scritture, aggregazioni"]
+  tests --> tlabeling["test_labeling.py — etichettatura: pattern, proposta, conferma"]
+  tests --> tforecast["test_forecast.py — forecast: media ponderata"]
+  tests --> trender["test_render.py — rendering HTML"]
+  tests --> tnarrative["test_narrative.py — sintesi narrativa"]
