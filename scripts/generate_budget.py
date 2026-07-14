@@ -1,4 +1,4 @@
-"""Flusso 3: generazione del budget previsionale. Lancio manuale a inizio mese.
+"""Generazione del budget previsionale. Lancio manuale a inizio mese.
 
 Uso:  python scripts/generate_budget.py            # mese corrente
       python scripts/generate_budget.py 2026 08    # mese specifico

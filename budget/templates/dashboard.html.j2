@@ -16,8 +16,11 @@
     --baseline: #c3c2b7;
     --series-previsto: #2a78d6;
     --series-effettivo: #1baf7a;
+    --series-forecast: #534ab7;
     --critical: #d03b3b;
     --good: #006300;
+    --cat-1: #7f77dd; --cat-2: #1d9e75; --cat-3: #378add;
+    --cat-4: #ef9f27; --cat-5: #888780; --cat-6: #d4537e; --cat-7: #d85a30;
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -29,6 +32,7 @@
       --baseline: #383835;
       --series-previsto: #3987e5;
       --series-effettivo: #199e70;
+      --series-forecast: #7f77dd;
       --critical: #e34948;
       --good: #0ca30c;
     }
@@ -39,106 +43,185 @@
     font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   }
   main { max-width: 900px; margin: 0 auto; }
-  h1 { font-size: 1.5rem; margin: 0 0 .25rem; }
-  .sommario { color: var(--text-secondary); margin: 0 0 2rem; }
-  section {
-    background: var(--surface-1); border-radius: 12px; padding: 1.5rem;
-    margin-bottom: 1.5rem; border: 1px solid var(--baseline);
+  h1 { font-size: 1.5rem; margin: 0 0 1.5rem; }
+  /* I titoli di sezione stanno FUORI dalle card, sul fondo pagina. */
+  h2 { font-size: 1rem; margin: 0 0 .85rem; color: var(--text-secondary); font-weight: 600; }
+  section { margin-bottom: 1.75rem; }
+  .card {
+    background: var(--surface-1); border: 1px solid var(--baseline);
+    border-radius: 12px; padding: 1.5rem;
   }
-  h2 { font-size: 1rem; margin: 0 0 1rem; color: var(--text-secondary); font-weight: 600; }
-  .sintesi p { line-height: 1.6; margin: 0 0 1rem; }
-  .sintesi p:last-child { margin-bottom: 0; }
+  .kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; margin-bottom: 1.75rem; }
+  .kpi {
+    background: var(--surface-1); border: 1px solid var(--baseline);
+    border-radius: 12px; padding: 1rem 1.25rem;
+  }
+  .kpi .label { font-size: .85rem; color: var(--text-secondary); margin-bottom: .25rem; }
+  .kpi .valore { font-size: 1.5rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  /* Le due colonne di Dettaglio / Previsto prossimo mese sono card separate. */
+  .due-colonne { display: grid; grid-template-columns: 260px 1fr; gap: 1rem; }
+  .due-colonne.pari { grid-template-columns: 1fr 1fr; }
+  .grafico { position: relative; height: 340px; }
+  .grafico.piccolo { height: 220px; }
+  /* Etichetta al centro della ciambella. */
+  .torta-centro {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    pointer-events: none; color: var(--muted); font-size: .9rem;
+  }
+  .torta-caption { margin: .9rem 0 0; text-align: center; color: var(--muted); font-size: .8rem; }
   table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
   th, td { text-align: right; padding: .5rem .75rem; border-bottom: 1px solid var(--grid); }
   th:first-child, td:first-child { text-align: left; font-variant-numeric: normal; }
+  tr:last-child td { border-bottom: none; }
   th { color: var(--muted); font-weight: 500; font-size: .85rem; }
-  tfoot td { font-weight: 600; border-bottom: none; border-top: 2px solid var(--baseline); }
   .sopra { color: var(--critical); }
   .sotto { color: var(--good); }
-  .grafico { position: relative; height: 380px; }
+  .sintesi { line-height: 1.7; }
+  .sintesi p { margin: 0 0 1rem; }
+  .sintesi ul { margin: 0; padding-left: 1.2rem; }
+  .sintesi li { margin-bottom: .4rem; }
 </style>
 </head>
 <body>
 <main>
   <h1>Budget {{ mese_nome }} {{ anno }}</h1>
-  <p class="sommario">
-    Previsto {{ totale_previsto }} &middot; Effettivo {{ totale_effettivo }}
-  </p>
+
+  <div class="kpi-row">
+    <div class="kpi"><div class="label">Budget mensile</div><div class="valore">{{ kpi_budget }}</div></div>
+    <div class="kpi"><div class="label">Speso nel mese</div><div class="valore">{{ kpi_speso }}</div></div>
+    <div class="kpi">
+      <div class="label">Budget &minus; speso</div>
+      <div class="valore {{ 'sotto' if budget_meno_speso >= 0 else 'sopra' }}">{{ kpi_budget_speso }}</div>
+    </div>
+    <div class="kpi">
+      <div class="label">Incassato &minus; speso</div>
+      <div class="valore {{ 'sotto' if incasso_meno_speso >= 0 else 'sopra' }}">{{ kpi_incasso_speso }}</div>
+    </div>
+  </div>
 
   <section>
-    <h2>Previsto vs effettivo per categoria</h2>
-    <div class="grafico"><canvas id="confronto"></canvas></div>
+    <h2>Previsto vs effettivo</h2>
+    <div class="card">
+      <div class="grafico"><canvas id="confronto"></canvas></div>
+    </div>
   </section>
 
   <section>
     <h2>Dettaglio</h2>
-    <table>
-      <thead>
-        <tr><th>Categoria</th><th>Previsto</th><th>Effettivo</th><th>Scarto</th></tr>
-      </thead>
-      <tbody>
-        {% for r in righe %}
-        <tr>
-          <td>{{ r.label }}</td>
-          <td>{{ r.previsto | euro }}</td>
-          <td>{{ r.effettivo | euro }}</td>
-          <td class="{{ 'sopra' if r.scarto > 0 else 'sotto' }}">{{ r.scarto | euro }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-      <tfoot>
-        <tr>
-          <td>Totale</td>
-          <td>{{ totale_previsto }}</td>
-          <td>{{ totale_effettivo }}</td>
-          <td class="{{ 'sopra' if scarto_totale > 0 else 'sotto' }}">{{ scarto_totale | euro }}</td>
-        </tr>
-      </tfoot>
-    </table>
+    <div class="due-colonne">
+      <div class="card">
+        <div class="grafico piccolo">
+          <canvas id="torta"></canvas>
+          <div class="torta-centro">% speso</div>
+        </div>
+        {% if torta_caption %}<p class="torta-caption">{{ torta_caption }}</p>{% endif %}
+      </div>
+      <div class="card">
+        <table>
+          <thead>
+            <tr><th>Categoria</th><th>Previsto</th><th>Speso</th></tr>
+          </thead>
+          <tbody>
+            {% for r in righe %}
+            <tr>
+              <td>{{ r.label }}</td>
+              <td>{{ r.previsto | euro }}</td>
+              <td>{{ r.effettivo | euro }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
   </section>
 
-  <section class="sintesi">
+  <section>
     <h2>Sintesi del mese</h2>
-    {% for paragrafo in paragrafi %}<p>{{ paragrafo }}</p>{% endfor %}
+    <div class="card sintesi">{{ sintesi_html }}</div>
+  </section>
+
+  <section>
+    <h2>Previsto prossimo mese &mdash; {{ mese_prossimo_nome }} {{ anno_prossimo }}</h2>
+    <div class="due-colonne pari">
+      <div class="card">
+        <div class="grafico piccolo"><canvas id="forecast"></canvas></div>
+      </div>
+      <div class="card">
+        <table>
+          <thead><tr><th>Categoria</th><th>Previsto</th></tr></thead>
+          <tbody>
+            {% for label, importo in forecast_righe %}
+            <tr><td>{{ label }}</td><td>{{ importo | euro }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
   </section>
 </main>
 
 <script type="application/json" id="chart-data">{{ dati_grafico | tojson }}</script>
+<script type="application/json" id="donut-data">{{ dati_torta | tojson }}</script>
+<script type="application/json" id="forecast-data">{{ dati_forecast | tojson }}</script>
 <script>
-const dati = JSON.parse(document.getElementById("chart-data").textContent);
 const stile = getComputedStyle(document.documentElement);
 const v = (nome) => stile.getPropertyValue(nome).trim();
+const leggi = (id) => JSON.parse(document.getElementById(id).textContent);
+const eur = (n) => n.toLocaleString("it-IT", {style: "currency", currency: "EUR"});
+const CAT = ["--cat-1","--cat-2","--cat-3","--cat-4","--cat-5","--cat-6","--cat-7"].map(v);
 
+const barre = leggi("chart-data");
 new Chart(document.getElementById("confronto"), {
   type: "bar",
   data: {
-    labels: dati.labels,
+    labels: barre.labels,
     datasets: [
-      { label: "Previsto", data: dati.previsto,  backgroundColor: v("--series-previsto") },
-      { label: "Effettivo", data: dati.effettivo, backgroundColor: v("--series-effettivo") },
+      { label: "Previsto", data: barre.previsto,  backgroundColor: v("--series-previsto") },
+      { label: "Effettivo", data: barre.effettivo, backgroundColor: v("--series-effettivo") },
     ],
   },
   options: {
-    maintainAspectRatio: false,
-    borderRadius: 4,
-    borderSkipped: "bottom",
-    barPercentage: 0.8,
+    maintainAspectRatio: false, borderRadius: 4, borderSkipped: "bottom", barPercentage: 0.8,
     plugins: {
       legend: { position: "top", align: "start", labels: { color: v("--text-secondary"), boxWidth: 12 } },
-      tooltip: {
-        callbacks: {
-          label: (c) => `${c.dataset.label}: ${c.parsed.y.toLocaleString("it-IT", {style: "currency", currency: "EUR"})}`,
-        },
-      },
+      tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${eur(c.parsed.y)}` } },
     },
     scales: {
       x: { grid: { display: false }, border: { color: v("--baseline") }, ticks: { color: v("--muted") } },
-      y: {
-        beginAtZero: true,
-        grid: { color: v("--grid"), drawTicks: false },
-        border: { display: false },
-        ticks: { color: v("--muted"), callback: (val) => val.toLocaleString("it-IT") + " €" },
-      },
+      y: { beginAtZero: true, grid: { color: v("--grid"), drawTicks: false }, border: { display: false },
+           ticks: { color: v("--muted"), callback: (val) => val.toLocaleString("it-IT") + " €" } },
+    },
+  },
+});
+
+const torta = leggi("donut-data");
+const totTorta = torta.valori.reduce((a, b) => a + b, 0) || 1;
+new Chart(document.getElementById("torta"), {
+  type: "doughnut",
+  data: { labels: torta.labels, datasets: [{ data: torta.valori, backgroundColor: CAT, borderWidth: 0 }] },
+  options: {
+    maintainAspectRatio: false, cutout: "62%",
+    plugins: {
+      legend: { display: false },
+      tooltip: { callbacks: { label: (c) => `${c.label}: ${(c.parsed / totTorta * 100).toFixed(1)}% (${eur(c.parsed)})` } },
+    },
+  },
+});
+
+const fore = leggi("forecast-data");
+new Chart(document.getElementById("forecast"), {
+  type: "bar",
+  data: { labels: fore.labels, datasets: [{ label: "Previsto", data: fore.valori, backgroundColor: v("--series-forecast") }] },
+  options: {
+    maintainAspectRatio: false, borderRadius: 4, borderSkipped: "bottom", barPercentage: 0.7,
+    plugins: {
+      legend: { display: false },
+      tooltip: { callbacks: { label: (c) => eur(c.parsed.y) } },
+    },
+    scales: {
+      x: { grid: { display: false }, border: { color: v("--baseline") }, ticks: { color: v("--muted") } },
+      y: { beginAtZero: true, grid: { color: v("--grid"), drawTicks: false }, border: { display: false },
+           ticks: { color: v("--muted"), callback: (val) => val.toLocaleString("it-IT") + " €" } },
     },
   },
 });

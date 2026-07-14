@@ -39,6 +39,14 @@ CREATE TABLE IF NOT EXISTS merchant_pattern (
     creato_il      TIMESTAMP NOT NULL DEFAULT now()
 );
 
+-- Incasso del mese, fornito dall'utente: alimenta il KPI "incassato - speso".
+CREATE TABLE IF NOT EXISTS incasso (
+    anno    SMALLINT      NOT NULL,
+    mese    SMALLINT      NOT NULL CHECK (mese BETWEEN 1 AND 12),
+    importo NUMERIC(10,2) NOT NULL,
+    PRIMARY KEY (anno, mese)
+);
+
 -- ------------------- CHECK riallineati a ogni esecuzione -------------------
 
 ALTER TABLE transazioni DROP CONSTRAINT IF EXISTS label_valida;

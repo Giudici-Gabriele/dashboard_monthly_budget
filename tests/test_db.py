@@ -294,3 +294,27 @@ def test_storico_puo_escludere_le_sottocategorie_one_shot(conn_vuoto):
     _spesa(conn_vuoto, "b", datetime(2026, 6, 6), "-40.00", "lifestyle", "cene")
     righe = storico_per_label(conn_vuoto, 2026, 7, n_mesi=4, escludi_one_shot=True)
     assert righe[0]["speso"] == Decimal("40.00")
+
+
+# --------------------------- incasso mensile (v2) --------------------------
+
+
+def test_get_incasso_assente_ritorna_none(conn):
+    from budget.db import get_incasso
+
+    assert get_incasso(conn, 2099, 1) is None
+
+
+def test_save_e_get_incasso_roundtrip(conn):
+    from budget.db import get_incasso, save_incasso
+
+    save_incasso(conn, 2099, 1, Decimal("1500.00"))
+    assert get_incasso(conn, 2099, 1) == Decimal("1500.00")
+
+
+def test_save_incasso_sovrascrive_il_mese(conn):
+    from budget.db import get_incasso, save_incasso
+
+    save_incasso(conn, 2099, 1, Decimal("1500.00"))
+    save_incasso(conn, 2099, 1, Decimal("1600.00"))
+    assert get_incasso(conn, 2099, 1) == Decimal("1600.00")

@@ -94,6 +94,33 @@ def save_budget(
         )
 
 
+def save_incasso(
+    conn: psycopg.Connection, anno: int, mese: int, importo: Decimal
+) -> None:
+    """Salva l'incasso del mese (upsert): alimenta il KPI incassato - speso."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO incasso (anno, mese, importo)
+            VALUES (%s, %s, %s)
+            ON CONFLICT (anno, mese) DO UPDATE SET importo = EXCLUDED.importo
+            """,
+            (anno, mese, importo),
+        )
+
+
+def get_incasso(
+    conn: psycopg.Connection, anno: int, mese: int
+) -> Decimal | None:
+    """Incasso del mese, o None se non ancora inserito."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT importo FROM incasso WHERE anno = %s AND mese = %s", (anno, mese)
+        )
+        riga = cur.fetchone()
+    return riga["importo"] if riga else None
+
+
 # ----------------- estrazioni e totali: tutto in SQL, lato DB ----------------
 #
 # Il DB restituisce risultati gia' compatti (una riga per label/mese); Python

@@ -18,17 +18,18 @@ import anthropic
 
 from budget.core import MODELLO, RigaConfronto
 
-SYSTEM = """Scrivi il commento narrativo di una dashboard di budget personale.
+SYSTEM = """Sei un consulente finanziario. Scrivi il commento di una dashboard di budget personale.
 
 Il registro e' descrittivo, non prescrittivo: racconta dove si e' rientrati nel
 budget, dove si e' sforato, cosa spicca, e quali tendenze emergono confrontando
 il mese corrente con i precedenti.
 
+
 Non dare consigli, non suggerire azioni correttive, non emettere alert.
 Non dire all'utente cosa dovrebbe fare.
 
-Due o tre paragrafi in italiano, separati da una riga vuota. Prosa scorrevole,
-niente elenchi puntati, niente titoli. Cita gli importi in euro."""
+un breve paragrafo introduttivo o tre paragrafi in italiano, fai un elenco puntato. 
+Cita gli importi in euro. Gli importi in grassetto."""
 
 
 def _blocco_confronto(righe: Sequence[RigaConfronto]) -> str:
