@@ -1,8 +1,8 @@
 # Dashboard Budget Personale
 
-**Pipeline di budgeting personale end-to-end**: dai CSV di Revolut a una dashboard HTML con forecast e sintesi narrativa generata da un LLM. Etichettatura ibrida (regole locali + API Anthropic con conferma umana), persistenza su PostgreSQL, aggregazioni in SQL, previsione in pandas.
+**Pipeline di budgeting personale end-to-end**: dai CSV di Revolut a una dashboard HTML con forecast e sintesi narrativa generata da un LLM. Etichettatura ibrida (regole locali + API Anthropic con conferma umana), persistenza su PostgreSQL, aggregazioni in SQL, previsione in pandas. Il codice è stato sviluppato con Claude Code
 
-![tests](https://github.com/giudicigabriele00-stack/dashboard_budget_mensile/actions/workflows/tests.yml/badge.svg)
+![tests](https://github.com/Giudici-Gabriele/dashboard_monthly_budget/actions/workflows/tests.yml/badge.svg)
 ![Python](https://img.shields.io/badge/python-3.12+-blue.svg)
 
 ![Dashboard di esempio](docs/assets/dashboard.png)
