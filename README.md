@@ -4,7 +4,6 @@
 
 ![tests](https://github.com/giudicigabriele00-stack/dashboard_budget_mensile/actions/workflows/tests.yml/badge.svg)
 ![Python](https://img.shields.io/badge/python-3.12+-blue.svg)
-![License](https://img.shields.io/badge/license-MIT-green.svg)
 
 ![Dashboard di esempio](docs/assets/dashboard.png)
 
@@ -104,7 +103,3 @@ tests/             # un file di test per modulo
 schema.sql         # schema PostgreSQL riallineante (niente migrazioni in v1)
 docs/              # specifica funzionale, design docs, diagrammi
 ```
-
-## Licenza
-
-[MIT](LICENSE)
