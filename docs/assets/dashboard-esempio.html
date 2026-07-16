@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Budget giugno 2026 — esempio</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --surface-1: #fcfcfb;
+    --page: #f9f9f7;
+    --text-primary: #0b0b0b;
+    --text-secondary: #52514e;
+    --muted: #898781;
+    --grid: #e1e0d9;
+    --baseline: #c3c2b7;
+    --series-previsto: #2a78d6;
+    --series-effettivo: #1baf7a;
+    --series-forecast: #534ab7;
+    --critical: #d03b3b;
+    --good: #006300;
+    --cat-1: #7f77dd; --cat-2: #1d9e75; --cat-3: #378add;
+    --cat-4: #ef9f27; --cat-5: #888780; --cat-6: #d4537e; --cat-7: #d85a30;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --surface-1: #1a1a19;
+      --page: #0d0d0d;
+      --text-primary: #ffffff;
+      --text-secondary: #c3c2b7;
+      --grid: #2c2c2a;
+      --baseline: #383835;
+      --series-previsto: #3987e5;
+      --series-effettivo: #199e70;
+      --series-forecast: #7f77dd;
+      --critical: #e34948;
+      --good: #0ca30c;
+    }
+  }
+  body {
+    margin: 0; padding: 2rem;
+    background: var(--page); color: var(--text-primary);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 900px; margin: 0 auto; }
+  h1 { font-size: 1.5rem; margin: 0 0 1.5rem; }
+  h2 { font-size: 1rem; margin: 0 0 .85rem; color: var(--text-secondary); font-weight: 600; }
+  section { margin-bottom: 1.75rem; }
+  .card {
+    background: var(--surface-1); border: 1px solid var(--baseline);
+    border-radius: 12px; padding: 1.5rem;
+  }
+  .kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; margin-bottom: 1.75rem; }
+  .kpi {
+    background: var(--surface-1); border: 1px solid var(--baseline);
+    border-radius: 12px; padding: 1rem 1.25rem;
+  }
+  .kpi .label { font-size: .85rem; color: var(--text-secondary); margin-bottom: .25rem; }
+  .kpi .valore { font-size: 1.5rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .due-colonne { display: grid; grid-template-columns: 260px 1fr; gap: 1rem; }
+  .due-colonne.pari { grid-template-columns: 1fr 1fr; }
+  .grafico { position: relative; height: 340px; }
+  .grafico.piccolo { height: 220px; }
+  .torta-centro {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    pointer-events: none; color: var(--muted); font-size: .9rem;
+  }
+  .torta-caption { margin: .9rem 0 0; text-align: center; color: var(--muted); font-size: .8rem; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: .5rem .75rem; border-bottom: 1px solid var(--grid); }
+  th:first-child, td:first-child { text-align: left; font-variant-numeric: normal; }
+  tr:last-child td { border-bottom: none; }
+  th { color: var(--muted); font-weight: 500; font-size: .85rem; }
+  .sopra { color: var(--critical); }
+  .sotto { color: var(--good); }
+  .sintesi { line-height: 1.7; }
+  .sintesi p { margin: 0 0 1rem; }
+  .sintesi ul { margin: 0; padding-left: 1.2rem; }
+  .sintesi li { margin-bottom: .4rem; }
+  .nota-demo {
+    max-width: 900px; margin: 0 auto 1.25rem; padding: .6rem .9rem;
+    background: var(--surface-1); border: 1px dashed var(--baseline); border-radius: 8px;
+    color: var(--muted); font-size: .8rem;
+  }
+</style>
+</head>
+<body>
+<p class="nota-demo">Output di esempio con dati fittizi — mostra il formato reale della dashboard generata.</p>
+<main>
+  <h1>Budget giugno 2026</h1>
+
+  <div class="kpi-row">
+    <div class="kpi"><div class="label">Budget mensile</div><div class="valore">603,00 €</div></div>
+    <div class="kpi"><div class="label">Speso nel mese</div><div class="valore">678,00 €</div></div>
+    <div class="kpi">
+      <div class="label">Budget &minus; speso</div>
+      <div class="valore sopra">-75,00 €</div>
+    </div>
+    <div class="kpi">
+      <div class="label">Incassato &minus; speso</div>
+      <div class="valore sotto">822,00 €</div>
+    </div>
+  </div>
+
+  <section>
+    <h2>Previsto vs effettivo</h2>
+    <div class="card">
+      <div class="grafico"><canvas id="confronto"></canvas></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Dettaglio</h2>
+    <div class="due-colonne">
+      <div class="card">
+        <div class="grafico piccolo">
+          <canvas id="torta"></canvas>
+          <div class="torta-centro">% speso</div>
+        </div>
+        <p class="torta-caption">lifestyle 61% · acquisti 23% · sub. info/lavoro 14%</p>
+      </div>
+      <div class="card">
+        <table>
+          <thead>
+            <tr><th>Categoria</th><th>Previsto</th><th>Speso</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>lifestyle</td><td>300,00 €</td><td>412,00 €</td></tr>
+            <tr><td>acquisti</td><td>150,00 €</td><td>158,00 €</td></tr>
+            <tr><td>sub. info/lavoro</td><td>95,00 €</td><td>94,00 €</td></tr>
+            <tr><td>sport</td><td>40,00 €</td><td>0,00 €</td></tr>
+            <tr><td>sub. svago</td><td>18,00 €</td><td>12,00 €</td></tr>
+            <tr><td>tasse</td><td>0,00 €</td><td>2,00 €</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Sintesi del mese</h2>
+    <div class="card sintesi"><p>Lifestyle sfora il budget di <strong>112 EUR</strong>, trainato dalla vacanza.</p><ul><li>Acquisti in linea con il previsto (<strong>158 EUR</strong> su 150 EUR).</li><li>Subscription stabili; svago sotto budget di <strong>6 EUR</strong>.</li></ul></div>
+  </section>
+
+  <section>
+    <h2>Previsto prossimo mese &mdash; luglio 2026</h2>
+    <div class="due-colonne pari">
+      <div class="card">
+        <div class="grafico piccolo"><canvas id="forecast"></canvas></div>
+      </div>
+      <div class="card">
+        <table>
+          <thead><tr><th>Categoria</th><th>Previsto</th></tr></thead>
+          <tbody>
+            <tr><td>lifestyle</td><td>360,00 €</td></tr>
+            <tr><td>acquisti</td><td>158,00 €</td></tr>
+            <tr><td>subscription</td><td>106,00 €</td></tr>
+            <tr><td>tasse</td><td>0,00 €</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script type="application/json" id="chart-data">{"effettivo": [412.0, 158.0, 94.0, 0.0, 12.0, 2.0], "labels": ["lifestyle", "acquisti", "sub. info/lavoro", "sport", "sub. svago", "tasse"], "previsto": [300.0, 150.0, 95.0, 40.0, 18.0, 0.0]}</script>
+<script type="application/json" id="donut-data">{"labels": ["lifestyle", "acquisti", "sub. info/lavoro", "sport", "sub. svago", "tasse"], "valori": [412.0, 158.0, 94.0, 0.0, 12.0, 2.0]}</script>
+<script type="application/json" id="forecast-data">{"labels": ["lifestyle", "acquisti", "subscription", "tasse"], "valori": [360.0, 158.0, 106.0, 0.0]}</script>
+<script>
+const stile = getComputedStyle(document.documentElement);
+const v = (nome) => stile.getPropertyValue(nome).trim();
+const leggi = (id) => JSON.parse(document.getElementById(id).textContent);
+const eur = (n) => n.toLocaleString("it-IT", {style: "currency", currency: "EUR"});
+const CAT = ["--cat-1","--cat-2","--cat-3","--cat-4","--cat-5","--cat-6","--cat-7"].map(v);
+
+const barre = leggi("chart-data");
+new Chart(document.getElementById("confronto"), {
+  type: "bar",
+  data: {
+    labels: barre.labels,
+    datasets: [
+      { label: "Previsto", data: barre.previsto,  backgroundColor: v("--series-previsto") },
+      { label: "Effettivo", data: barre.effettivo, backgroundColor: v("--series-effettivo") },
+    ],
+  },
+  options: {
+    maintainAspectRatio: false, borderRadius: 4, borderSkipped: "bottom", barPercentage: 0.8,
+    plugins: {
+      legend: { position: "top", align: "start", labels: { color: v("--text-secondary"), boxWidth: 12 } },
+      tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${eur(c.parsed.y)}` } },
+    },
+    scales: {
+      x: { grid: { display: false }, border: { color: v("--baseline") }, ticks: { color: v("--muted") } },
+      y: { beginAtZero: true, grid: { color: v("--grid"), drawTicks: false }, border: { display: false },
+           ticks: { color: v("--muted"), callback: (val) => val.toLocaleString("it-IT") + " €" } },
+    },
+  },
+});
+
+const torta = leggi("donut-data");
+const totTorta = torta.valori.reduce((a, b) => a + b, 0) || 1;
+new Chart(document.getElementById("torta"), {
+  type: "doughnut",
+  data: { labels: torta.labels, datasets: [{ data: torta.valori, backgroundColor: CAT, borderWidth: 0 }] },
+  options: {
+    maintainAspectRatio: false, cutout: "62%",
+    plugins: {
+      legend: { display: false },
+      tooltip: { callbacks: { label: (c) => `${c.label}: ${(c.parsed / totTorta * 100).toFixed(1)}% (${eur(c.parsed)})` } },
+    },
+  },
+});
+
+const fore = leggi("forecast-data");
+new Chart(document.getElementById("forecast"), {
+  type: "bar",
+  data: { labels: fore.labels, datasets: [{ label: "Previsto", data: fore.valori, backgroundColor: v("--series-forecast") }] },
+  options: {
+    maintainAspectRatio: false, borderRadius: 4, borderSkipped: "bottom", barPercentage: 0.7,
+    plugins: {
+      legend: { display: false },
+      tooltip: { callbacks: { label: (c) => eur(c.parsed.y) } },
+    },
+    scales: {
+      x: { grid: { display: false }, border: { color: v("--baseline") }, ticks: { color: v("--muted") } },
+      y: { beginAtZero: true, grid: { color: v("--grid"), drawTicks: false }, border: { display: false },
+           ticks: { color: v("--muted"), callback: (val) => val.toLocaleString("it-IT") + " €" } },
+    },
+  },
+});
+</script>
+</body>
+</html>

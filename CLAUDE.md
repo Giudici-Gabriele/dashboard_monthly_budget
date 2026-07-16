@@ -23,8 +23,8 @@ Sistema personale di budget mensile: CSV Revolut → etichettatura ibrida (patte
 
 Due documenti sono fonte di verità e vanno letti prima di modifiche non banali:
 
-- `README.md` — specifica funzionale: i quattro flussi, lo schema dati, cosa è fuori scope in v1.
-- `docs/superpowers/plans/2026-07-09-dashboard-budget-personale.md` — piano di implementazione task-by-task, con i vincoli globali (§ Global Constraints) e i test da scrivere.
+- `docs/specifica-funzionale.md` — specifica funzionale: i quattro flussi, lo schema dati, cosa è fuori scope in v1. (Il `README.md` è la vetrina del progetto: pitch, architettura, istruzioni d'uso.)
+- `docs/design/plans/2026-07-09-dashboard-budget-personale.md` — piano di implementazione task-by-task, con i vincoli globali (§ Global Constraints) e i test da scrivere.
 
 Il piano è stato revisionato il 2026-07-10 e riflette il layout reale: package flat `budget/` (un modulo per responsabilità: `core.py`, `db.py`, `labeling.py`, `forecast.py`, `narrative.py`, `render.py`), `schema.sql` unico riallineante al posto delle migrazioni, un file di test per modulo.
 

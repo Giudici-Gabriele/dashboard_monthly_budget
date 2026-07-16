@@ -6,3 +6,4 @@ __pycache__/
 *.egg-info/
 data/**/*.csv
 output/*.html
+scratch_out/

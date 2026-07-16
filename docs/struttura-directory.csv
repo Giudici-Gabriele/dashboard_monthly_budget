@@ -1,6 +1,6 @@
 Id,Nome,CosaFa,ParentId
 1,dashboard_budget_mensile/,"Root del progetto: budget mensile da CSV Revolut a dashboard",
-2,README.md,"Specifica funzionale: i 4 flussi, schema dati, scope v1",1
+2,README.md,"Vetrina del progetto: pitch, architettura, istruzioni d'uso",1
 3,CLAUDE.md,"Guida per Claude Code: comandi, architettura, invarianti",1
 4,pyproject.toml,"Dipendenze e metadati (psycopg, pandas, anthropic, jinja2, pydantic)",1
 5,schema.sql,"Schema Postgres riallineante: 3 tabelle + CHECK sulle label",1
